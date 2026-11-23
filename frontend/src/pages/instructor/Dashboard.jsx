@@ -27,6 +27,8 @@ export default function InstructorDashboard() {
   const [activeNav, setActiveNav] = useState('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   const [isCourseMenuOpen, setIsCourseMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [accountSection, setAccountSection] = useState('profile');
   const [isGitHubConnected, setIsGitHubConnected] = useState(false);
   const [trackDevice, setTrackDevice] = useState(true);
 
@@ -250,8 +252,13 @@ export default function InstructorDashboard() {
                 setActiveNav(item.key);
                 if (item.key === 'courses') {
                   setIsCourseMenuOpen((value) => !value);
+                  setIsAccountMenuOpen(false);
+                } else if (item.key === 'settings') {
+                  setIsAccountMenuOpen((value) => !value);
+                  setIsCourseMenuOpen(false);
                 } else {
                   setIsCourseMenuOpen(false);
+                  setIsAccountMenuOpen(false);
                 }
               }}
             >
@@ -298,6 +305,35 @@ export default function InstructorDashboard() {
         </aside>
       )}
 
+      {activeNav === 'settings' && isAccountMenuOpen && (
+        <aside className="account-menu-panel">
+          <div className="account-menu-profile">
+            <div className="account-menu-avatar">
+              {(user?.full_name || user?.fullName || 'DR').slice(0, 2).toUpperCase()}
+            </div>
+            <strong>{user?.full_name || user?.fullName || 'Prof. Daniel Ramos'}</strong>
+          </div>
+          <nav className="account-menu-list" aria-label="Account sections">
+            <button
+              type="button"
+              className={accountSection === 'profile' ? 'account-menu-item active' : 'account-menu-item'}
+              onClick={() => setAccountSection('profile')}
+            >
+              <span className="material-symbols-outlined">person</span>
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              className={accountSection === 'settings' ? 'account-menu-item active' : 'account-menu-item'}
+              onClick={() => setAccountSection('settings')}
+            >
+              <span className="material-symbols-outlined">settings</span>
+              <span>Settings</span>
+            </button>
+          </nav>
+        </aside>
+      )}
+
       <main className="main-shell">
         <header className="topbar">
           <h2>
@@ -311,7 +347,9 @@ export default function InstructorDashboard() {
                 : 'Courses'
               : activeNav === 'flags'
               ? 'Flags'
-              : 'Profile & Settings'}
+              : accountSection === 'profile'
+              ? 'Profile'
+              : 'Settings'}
           </h2>
           <div className="topbar-tools">
             <span className="role-pill">Instructor</span>
@@ -733,6 +771,7 @@ export default function InstructorDashboard() {
 
           {activeNav === 'settings' && (
             <div className="profile-settings-page">
+              {accountSection === 'profile' ? (
               <div className="profile-settings-top">
                 <section className="panel profile-card">
                   <div className="profile-avatar">{(user?.full_name || user?.fullName || 'DR').slice(0, 2).toUpperCase()}</div>
@@ -745,7 +784,10 @@ export default function InstructorDashboard() {
                     <div><span>Courses</span><strong>{courses.map((course) => course.subject_code).join(' · ') || '—'}</strong></div>
                   </div>
                 </section>
-
+              </div>
+              ) : (
+              <>
+              <div className="profile-settings-top">
                 <section className="panel connected-accounts-panel">
                   <div className="settings-panel-heading">
                     <h3>Connected Accounts</h3>
@@ -794,6 +836,8 @@ export default function InstructorDashboard() {
                   <div className="sync-status"><strong>▣ Sync Status</strong><span>Last sync: 2 minutes ago · 142 submissions indexed</span><div className="sync-bar"><i /></div></div>
                 </section>
               </div>
+              </>
+              )}
             </div>
           )}
         </div>

@@ -190,6 +190,75 @@ button {
   font-size: 1.05rem;
 }
 
+.account-menu-panel {
+  width: 216px;
+  flex: 0 0 216px;
+  padding: 20px 12px 16px;
+  background: #f8fbff;
+  border-right: 1px solid var(--line);
+}
+
+.account-menu-profile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 18px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.account-menu-profile strong {
+  max-width: 190px;
+  overflow-wrap: anywhere;
+  font-size: 0.82rem;
+  line-height: 1.25;
+}
+
+.account-menu-avatar {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border: 2px solid #91a9cb;
+  border-radius: 50%;
+  background: #eef4fb;
+  color: var(--brand);
+  font-size: 1.25rem;
+  font-weight: 800;
+}
+
+.account-menu-list {
+  display: grid;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+.account-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--primary);
+  text-align: left;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.account-menu-item:hover {
+  background: #eaf2ff;
+}
+
+.account-menu-item.active {
+  background: var(--brand);
+  color: white;
+}
+
 .assigned-course-list {
   display: grid;
   gap: 8px;
@@ -2019,6 +2088,13 @@ button {
   }
 
   .course-menu-panel {
+    width: 100%;
+    flex-basis: auto;
+    padding: 16px 18px;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+  }
+  .account-menu-panel {
     width: 100%;
     flex-basis: auto;
     padding: 16px 18px;

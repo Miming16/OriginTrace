@@ -27,6 +27,8 @@ export default function StudentSelfCheck() {
   const [gitHubConnected, setGitHubConnected] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
   const [isCourseMenuOpen, setIsCourseMenuOpen] = useState(false);
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const [accountSection, setAccountSection] = useState('profile');
   const [selectedAssignment, setSelectedAssignment] = useState(null);
   const [showSelfCheckForm, setShowSelfCheckForm] = useState(false);
   const [historyCourseFilter, setHistoryCourseFilter] = useState('all');
@@ -441,6 +443,21 @@ export default function StudentSelfCheck() {
   }
 
   function renderProfile() {
+    if (accountSection === 'profile') {
+      return (
+        <div className="profile-layout">
+          <div className="panel">
+            <div className="panel-header"><h3>Profile</h3></div>
+            <div className="settings-list">
+              <div><span>Name</span><strong>{user?.full_name || 'Alex Adams'}</strong></div>
+              <div><span>Role</span><strong>Student</strong></div>
+              <div><span>Institution</span><strong>USJR</strong></div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="profile-layout">
         <div className="panel">
@@ -497,8 +514,13 @@ export default function StudentSelfCheck() {
                 setActiveView(item.key);
                 if (item.key === 'courses') {
                   setIsCourseMenuOpen((value) => !value);
+                  setIsAccountMenuOpen(false);
+                } else if (item.key === 'profile') {
+                  setIsAccountMenuOpen((value) => !value);
+                  setIsCourseMenuOpen(false);
                 } else {
                   setIsCourseMenuOpen(false);
+                  setIsAccountMenuOpen(false);
                 }
               }}
             >
@@ -549,9 +571,38 @@ export default function StudentSelfCheck() {
         </aside>
       )}
 
+      {activeView === 'profile' && isAccountMenuOpen && (
+        <aside className="account-menu-panel">
+          <div className="account-menu-profile">
+            <div className="account-menu-avatar">
+              {(user?.full_name || 'Alex Adams').slice(0, 2).toUpperCase()}
+            </div>
+            <strong>{user?.full_name || 'Alex Adams'}</strong>
+          </div>
+          <nav className="account-menu-list" aria-label="Account sections">
+            <button
+              type="button"
+              className={accountSection === 'profile' ? 'account-menu-item active' : 'account-menu-item'}
+              onClick={() => setAccountSection('profile')}
+            >
+              <span className="material-symbols-outlined">person</span>
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              className={accountSection === 'settings' ? 'account-menu-item active' : 'account-menu-item'}
+              onClick={() => setAccountSection('settings')}
+            >
+              <span className="material-symbols-outlined">settings</span>
+              <span>Settings</span>
+            </button>
+          </nav>
+        </aside>
+      )}
+
       <main className="main-shell">
         <header className="topbar">
-          <h2>{activeView === 'dashboard' ? 'Student Dashboard' : activeView === 'courses' ? 'My Courses' : activeView === 'history' ? 'History' : 'Profile & Settings'}</h2>
+          <h2>{activeView === 'dashboard' ? 'Student Dashboard' : activeView === 'courses' ? 'My Courses' : activeView === 'history' ? 'History' : accountSection === 'profile' ? 'Profile' : 'Settings'}</h2>
           <div className="topbar-tools">
             <div className="avatar-circle">AA</div>
           </div>
