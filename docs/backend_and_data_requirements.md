@@ -22,7 +22,7 @@
 ## 2. Authentication and roles
 
 - **Login:** `POST /api/auth/login` with `{ idNumber, password }`. The ID number is trimmed; passwords are bcrypt hashes. Returns `{ token, user: { id, id_number, email, role, full_name } }`. Missing fields → 400; wrong ID or password → 401.
-- **Token:** JWT (HS256), 8-hour expiry, payload `{ sub, role, email }`. Both services verify it with `JWT_SECRET`. The frontend keeps the token in memory only, so a page refresh requires logging in again.
+- **Token:** JWT (HS256), 8-hour expiry, payload `{ sub, role, email }`. Both services verify it with `JWT_SECRET`. The frontend keeps the token in memory and `sessionStorage` for the current tab; on page refresh it validates the session through `GET /api/me`. Logging out or closing the tab ends the session.
 - **Roles:** `student`, `instructor`, `admin`. No or invalid token → 401; valid token with the wrong role → 403.
 - **Email:** still required and unique, but not used to log in. The analysis service compares commit author emails against it (`enrolled_email_mismatch`).
 

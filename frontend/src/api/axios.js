@@ -8,12 +8,18 @@ export const analysisApi = axios.create({
   baseURL: import.meta.env.VITE_ANALYSIS_API_BASE_URL || 'http://localhost:8100/api',
 });
 
-// JWT is kept in memory only (per 1.5.1), never in localStorage/sessionStorage.
-// AuthContext calls setAuthToken() on login/logout to update this.
+export const AUTH_TOKEN_STORAGE_KEY = 'origintrace_auth_token';
+
+// Keep the token out of React state while preserving the session across page refreshes.
 let authToken = null;
 
 export function setAuthToken(token) {
   authToken = token;
+  if (token) {
+    sessionStorage.setItem(AUTH_TOKEN_STORAGE_KEY, token);
+  } else {
+    sessionStorage.removeItem(AUTH_TOKEN_STORAGE_KEY);
+  }
 }
 
 api.interceptors.request.use((config) => {

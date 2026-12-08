@@ -26,7 +26,7 @@ export default function LoginPage() {
       const destination = ROLE_HOME[user?.role] || '/login';
       navigate(destination, { replace: true });
     } catch (err) {
-      setError(err.response?.data?.message || 'Invalid ID number or password.');
+      setError(err.response?.data?.message || err.response?.data?.error || err.message || 'Unable to log in.');
     }
   }
 
