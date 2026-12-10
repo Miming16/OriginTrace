@@ -3,6 +3,11 @@ import Papa from 'papaparse';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
+const SCHOOL_YEAR_OPTIONS = Array.from({ length: 5 }, (_, index) => {
+  const startYear = new Date().getFullYear() + index;
+  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+});
+
 export default function AdminPanel() {
   const { user, logout } = useAuth();
   const [subjects, setSubjects] = useState([]);
@@ -329,17 +334,19 @@ export default function AdminPanel() {
                 disabled={submitting || loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
               />
-              <input
-                type="text"
-                placeholder="School year (e.g. 2027-28)"
+              <select
+                aria-label="School year"
                 value={schoolYear}
                 onChange={(e) => setSchoolYear(e.target.value)}
-                pattern="[0-9]{4}-[0-9]{2}"
-                title="Use the format YYYY-YY, for example 2027-28"
                 required
                 disabled={submitting || loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
-              />
+              >
+                <option value="">-- Select school year --</option>
+                {SCHOOL_YEAR_OPTIONS.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
               <select
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
