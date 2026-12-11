@@ -52,7 +52,7 @@ test('login returns the public user and sets an HttpOnly session cookie', { skip
     id_number: SEED.instructor.id_number,
     email: SEED.instructor.email,
     role: 'instructor',
-    full_name: 'Angeline',
+    full_name: 'Angeline Instructor',
   });
 });
 

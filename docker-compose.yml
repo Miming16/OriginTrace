@@ -45,10 +45,15 @@ services:
       SUBMISSION_STORAGE_DIR: /var/lib/origintrace/submissions
       MAX_SUBMISSION_SNAPSHOT_BYTES: 262144000
       SELF_CHECK_LIMIT: 3
+      LOG_DIR: /app/logs
+      DEMO_MODE: ${DEMO_MODE:-1}
+      VISUALIZER_DIR: /app/visualizer
     ports:
       - "8100:8100"
     volumes:
       - submission-data:/var/lib/origintrace/submissions
+      - ./logs:/app/logs
+      - ./visualizer:/app/visualizer:ro
     depends_on:
       db:
         condition: service_healthy

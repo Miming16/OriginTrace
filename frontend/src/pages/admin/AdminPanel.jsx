@@ -5,6 +5,10 @@ import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
 const ADMIN_TABS = ['students', 'faculty', 'subjects', 'enrollments'];
+const SCHOOL_YEAR_OPTIONS = Array.from({ length: 5 }, (_, index) => {
+  const startYear = new Date().getFullYear() + index;
+  return `${startYear}-${String(startYear + 1).slice(-2)}`;
+});
 
 export default function AdminPanel() {
   const { user, logout } = useAuth();
@@ -16,7 +20,7 @@ export default function AdminPanel() {
   const [enrollments, setEnrollments] = useState([]);
 
   const [selectedSubject, setSelectedSubject] = useState('');
-  const [selectedStudent, setSelectedStudent] = useState('');
+  const [selectedStudents, setSelectedStudents] = useState([]);
   const [selectedInstructor, setSelectedInstructor] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
@@ -26,6 +30,7 @@ export default function AdminPanel() {
   const [semester, setSemester] = useState('');
   const section = location.pathname.split('/').filter(Boolean)[1];
   const activeTab = ADMIN_TABS.includes(section) ? section : 'students';
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -94,37 +99,54 @@ export default function AdminPanel() {
 
   async function handleEnroll(e) {
     e.preventDefault();
-    if (!selectedSubject || !selectedStudent) return;
+    if (!selectedSubject || !selectedStudents.length) return;
 
     setError('');
     setSuccess('');
     setSubmitting(true);
 
     try {
-      const res = await api.post(`/admin/subjects/${selectedSubject}/enrollments`, {
-        student_id: selectedStudent,
-      });
-      const subject = subjects.find((item) => item.id === selectedSubject);
-      const student = students.find((item) => item.id === selectedStudent);
-      setEnrollments((prev) => [
-        {
-          ...res.data.enrollment,
+      const results = await Promise.allSettled(selectedStudents.map((studentId) => (
+        api.post(`/admin/subjects/${selectedSubject}/enrollments`, { student_id: studentId })
+      )));
+      const subject = subjects.find((item) => String(item.id) === selectedSubject);
+      const successfulEnrollments = results.flatMap((result, index) => {
+        if (result.status !== 'fulfilled') return [];
+        const student = students.find((item) => String(item.id) === selectedStudents[index]);
+        return [{
+          ...result.value.data.enrollment,
           subject_id: subject.id,
           subject_code: subject.subject_code,
           subject_title: subject.subject_title,
           student_id: student.id,
           student_name: student.full_name,
           student_email: student.email,
-        },
-        ...prev,
-      ]);
-      setSuccess(subject.is_published
-        ? 'Student successfully enrolled!'
-        : 'Student enrolled. This subject is a draft and will not appear in the student account until the instructor publishes it.');
-      setSelectedSubject('');
-      setSelectedStudent('');
+        }];
+      });
+      const failedSelections = results.flatMap((result, index) => (
+        result.status === 'rejected' ? [selectedStudents[index]] : []
+      ));
+
+      if (successfulEnrollments.length) {
+        setEnrollments((prev) => [...successfulEnrollments, ...prev]);
+        setSuccess(subject.is_published
+          ? `${successfulEnrollments.length} student${successfulEnrollments.length === 1 ? '' : 's'} successfully enrolled.`
+          : `Student${successfulEnrollments.length === 1 ? '' : 's'} enrolled, but this subject is a draft and won't appear in student accounts until the instructor publishes it.`);
+      }
+
+      if (failedSelections.length) {
+        const firstFailure = results.find((result) => result.status === 'rejected');
+        const message = firstFailure.reason?.response?.data?.message
+          || firstFailure.reason?.response?.data?.error
+          || 'Please try again.';
+        setError(`Could not enroll ${failedSelections.length} student${failedSelections.length === 1 ? '' : 's'}. ${message}`);
+        setSelectedStudents(failedSelections);
+      } else {
+        setSelectedSubject('');
+        setSelectedStudents([]);
+      }
     } catch (err) {
-      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to enroll student.');
+      setError(err.response?.data?.message || 'Failed to enroll students.');
     } finally {
       setSubmitting(false);
     }
@@ -184,34 +206,43 @@ export default function AdminPanel() {
   ));
 
   return (
-    <div className="flex min-h-screen bg-background text-primary">
-      <aside className="w-52 shrink-0 bg-white border-r border-border-standard p-4 flex flex-col">
-        <div className="flex items-center gap-2 font-bold text-lg mb-8">
+    <div className={`admin-layout flex min-h-screen bg-background text-primary ${isSidebarCollapsed ? 'admin-sidebar-collapsed' : ''}`}>
+      <aside className="admin-sidebar w-52 shrink-0 bg-white border-r border-border-standard p-4 flex flex-col">
+        <button
+          type="button"
+          className="admin-brand flex items-center gap-2 font-bold text-lg mb-8"
+          onClick={() => setIsSidebarCollapsed((value) => !value)}
+          aria-label={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={isSidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
           <img src="/origintrace-logo-home.png" alt="OriginTrace logo" className="brand-logo mini-logo" />
-          <span>OriginTrace</span>
-        </div>
+          <span className="admin-sidebar-label">OriginTrace</span>
+        </button>
         <nav className="space-y-1" aria-label="Admin sections">
           {[
-            ['students', 'Students'],
-            ['faculty', 'Faculty'],
-            ['subjects', 'Subjects'],
-            ['enrollments', 'Enrollments'],
-          ].map(([tab, label]) => (
+            ['students', 'Students', 'groups'],
+            ['faculty', 'Faculty', 'school'],
+            ['subjects', 'Subjects', 'menu_book'],
+            ['enrollments', 'Enrollments', 'how_to_reg'],
+          ].map(([tab, label, icon]) => (
             <button
               key={tab}
               type="button"
               onClick={() => navigate(`/admin/${tab}`)}
               aria-current={activeTab === tab ? 'page' : undefined}
-              className={`w-full text-left px-3 py-2 rounded-lg text-sm font-semibold ${activeTab === tab ? 'bg-secondary text-white' : 'text-slate-text-secondary hover:bg-surface-container-low'}`}
+              className={`admin-nav-item w-full text-left px-3 py-2 rounded-lg text-sm font-semibold ${activeTab === tab ? 'bg-secondary text-white' : 'text-slate-text-secondary hover:bg-surface-container-low'}`}
+              title={isSidebarCollapsed ? label : undefined}
             >
-              {label}
+              <span className="material-symbols-outlined" aria-hidden="true">{icon}</span>
+              <span className="admin-sidebar-label">{label}</span>
             </button>
           ))}
         </nav>
         <div className="mt-auto pt-8">
-          <p className="text-xs text-slate-text-muted mb-2">Admin: {user?.full_name || 'Admin'}</p>
-          <button type="button" onClick={logout} className="w-full text-left px-3 py-2 text-sm font-bold text-secondary hover:bg-surface-container-low rounded-lg">
-            Sign out
+          <p className="admin-user-label text-xs text-slate-text-muted mb-2">Admin: {user?.full_name || 'Admin'}</p>
+          <button type="button" onClick={logout} className="admin-nav-item w-full text-left px-3 py-2 text-sm font-bold text-secondary hover:bg-surface-container-low rounded-lg" title={isSidebarCollapsed ? 'Sign out' : undefined}>
+            <span className="material-symbols-outlined" aria-hidden="true">logout</span>
+            <span className="admin-sidebar-label">Sign out</span>
           </button>
         </div>
       </aside>
@@ -317,17 +348,19 @@ export default function AdminPanel() {
                 disabled={submitting || loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
               />
-              <input
-                type="text"
-                placeholder="School year (e.g. 2027-28)"
+              <select
+                aria-label="School year"
                 value={schoolYear}
                 onChange={(e) => setSchoolYear(e.target.value)}
-                pattern="[0-9]{4}-[0-9]{2}"
-                title="Use the format YYYY-YY, for example 2027-28"
                 required
                 disabled={submitting || loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
-              />
+              >
+                <option value="">-- Select school year --</option>
+                {SCHOOL_YEAR_OPTIONS.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
               <select
                 value={semester}
                 onChange={(e) => setSemester(e.target.value)}
@@ -455,21 +488,25 @@ export default function AdminPanel() {
 
           <div>
             <label htmlFor="student-select" className="text-xs font-semibold text-slate-text-secondary block mb-1">
-              Select student
+              Select students
             </label>
             <select
               id="student-select"
-              value={selectedStudent}
-              onChange={(e) => setSelectedStudent(e.target.value)}
+              multiple
+              size={Math.min(Math.max(students.length, 3), 6)}
+              value={selectedStudents}
+              onChange={(e) => setSelectedStudents(Array.from(e.target.selectedOptions, (option) => option.value))}
               required
               disabled={submitting || loading}
               className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
             >
-              <option value="">-- Choose student --</option>
               {students.map((student) => (
                 <option key={student.id} value={student.id}>{student.full_name} ({student.email})</option>
               ))}
             </select>
+            <p className="text-xs text-slate-text-muted mt-1">
+              Hold Ctrl (Windows) or Command (Mac) to select multiple students.
+            </p>
           </div>
 
           <button
@@ -477,7 +514,7 @@ export default function AdminPanel() {
             disabled={submitting || loading}
             className="w-full bg-secondary text-white py-2.5 rounded-lg text-sm font-bold hover:opacity-90 transition disabled:opacity-50"
           >
-            {submitting ? 'Enrolling…' : 'Enroll student'}
+            {submitting ? 'Enrolling…' : 'Enroll students'}
           </button>
         </form>
 
