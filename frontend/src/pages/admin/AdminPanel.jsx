@@ -1,10 +1,15 @@
 import { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import Papa from 'papaparse';
 import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
+const ADMIN_TABS = ['students', 'faculty', 'subjects', 'enrollments'];
+
 export default function AdminPanel() {
   const { user, logout } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [subjects, setSubjects] = useState([]);
   const [students, setStudents] = useState([]);
   const [instructors, setInstructors] = useState([]);
@@ -19,7 +24,8 @@ export default function AdminPanel() {
   const [subjectTitle, setSubjectTitle] = useState('');
   const [schoolYear, setSchoolYear] = useState('');
   const [semester, setSemester] = useState('');
-  const [activeTab, setActiveTab] = useState('enrollments');
+  const section = location.pathname.split('/').filter(Boolean)[1];
+  const activeTab = ADMIN_TABS.includes(section) ? section : 'students';
 
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -29,6 +35,12 @@ export default function AdminPanel() {
   useEffect(() => {
     fetchInitialData();
   }, []);
+
+  useEffect(() => {
+    if (!ADMIN_TABS.includes(section)) {
+      navigate('/admin/students', { replace: true });
+    }
+  }, [navigate, section]);
 
   async function fetchInitialData() {
     try {
@@ -106,11 +118,13 @@ export default function AdminPanel() {
         },
         ...prev,
       ]);
-      setSuccess('Student successfully enrolled!');
+      setSuccess(subject.is_published
+        ? 'Student successfully enrolled!'
+        : 'Student enrolled. This subject is a draft and will not appear in the student account until the instructor publishes it.');
       setSelectedSubject('');
       setSelectedStudent('');
     } catch (err) {
-      setError(err.response?.data?.message || 'Failed to enroll student.');
+      setError(err.response?.data?.error || err.response?.data?.message || 'Failed to enroll student.');
     } finally {
       setSubmitting(false);
     }
@@ -186,7 +200,8 @@ export default function AdminPanel() {
             <button
               key={tab}
               type="button"
-              onClick={() => setActiveTab(tab)}
+              onClick={() => navigate(`/admin/${tab}`)}
+              aria-current={activeTab === tab ? 'page' : undefined}
               className={`w-full text-left px-3 py-2 rounded-lg text-sm font-semibold ${activeTab === tab ? 'bg-secondary text-white' : 'text-slate-text-secondary hover:bg-surface-container-low'}`}
             >
               {label}
@@ -431,7 +446,9 @@ export default function AdminPanel() {
             >
               <option value="">-- Choose subject --</option>
               {subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>{sub.subject_code} - {sub.subject_title}</option>
+                <option key={sub.id} value={sub.id}>
+                  {sub.subject_code} - {sub.subject_title}{sub.is_published ? '' : ' (Draft - hidden from students until published)'}
+                </option>
               ))}
             </select>
           </div>

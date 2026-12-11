@@ -18,37 +18,41 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password]
+              required: [idNumber, password]
               properties:
-                email: { type: string, format: email }
+                idNumber: { type: string }
                 password: { type: string, format: password }
       responses:
-        '200': { description: JWT and public user }
+        '200': { description: Public user; sets the HttpOnly origintrace_session cookie }
         '400': { description: Missing credentials }
         '401': { description: Invalid credentials }
+  /auth/logout:
+    post:
+      responses:
+        '204': { description: Session cookie cleared }
   /me:
     get:
-      security: [{ bearerAuth: [] }]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         '200': { description: Current user }
         '401': { description: Unauthorized }
   /instructor/submissions:
     get:
-      security: [{ bearerAuth: [] }]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         '200': { description: Submission list }
         '401': { description: Unauthorized }
         '403': { description: Instructor role required }
   /student/self-checks/quota:
     get:
-      security: [{ bearerAuth: [] }]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       responses:
         '200': { description: Daily quota }
         '401': { description: Unauthorized }
         '403': { description: Student role required }
   /analyze:
     post:
-      security: [{ bearerAuth: [] }]
+      security: [{ sessionCookie: [] }, { bearerAuth: [] }]
       description: Run the shared Git or upload analysis pipeline for an instructor submission or student self-check.
       requestBody:
         required: true
@@ -112,6 +116,10 @@ components:
               description: { type: string }
         guidance: { type: string }
   securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: origintrace_session
     bearerAuth:
       type: http
       scheme: bearer

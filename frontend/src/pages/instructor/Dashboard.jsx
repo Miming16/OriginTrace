@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import api from '../../api/axios';
+import api, { analysisApi } from '../../api/axios';
 
 const NAV_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: 'dashboard' },
@@ -8,6 +9,8 @@ const NAV_ITEMS = [
   { key: 'flags', label: 'Flags', icon: 'flag' },
   { key: 'settings', label: 'Profile & Settings', icon: 'settings' },
 ];
+
+const INSTRUCTOR_TABS = NAV_ITEMS.map((item) => item.key);
 
 const DEFAULT_COLLABORATOR_REQUESTS = {
   cs101: [
@@ -22,9 +25,48 @@ const RISK_META = {
   HIGH: { cls: 'risk-high', text: 'text-risk-high' },
 };
 
+async function writeFileToDirectory(directory, relativePath, contents) {
+  const parts = relativePath.split('/');
+  if (parts.some((part) => !part || part === '.' || part === '..' || part.includes('\\'))) {
+    throw new Error('The export contains an invalid file path.');
+  }
+
+  let currentDirectory = directory;
+  for (const part of parts.slice(0, -1)) {
+    currentDirectory = await currentDirectory.getDirectoryHandle(part, { create: true });
+  }
+  const fileHandle = await currentDirectory.getFileHandle(parts[parts.length - 1], { create: true });
+  const writable = await fileHandle.createWritable();
+  await writable.write(contents);
+  await writable.close();
+}
+
+async function saveZipFile(blob, filename) {
+  if (typeof window.showSaveFilePicker === 'function') {
+    const handle = await window.showSaveFilePicker({
+      suggestedName: filename,
+      types: [{ description: 'ZIP archive', accept: { 'application/zip': ['.zip'] } }],
+    });
+    const writable = await handle.createWritable();
+    await writable.write(blob);
+    await writable.close();
+    return;
+  }
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function InstructorDashboard() {
   const { user, logout } = useAuth();
-  const [activeNav, setActiveNav] = useState('dashboard');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const section = location.pathname.split('/').filter(Boolean)[1];
+  const activeNav = INSTRUCTOR_TABS.includes(section) ? section : 'dashboard';
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isCourseMenuOpen, setIsCourseMenuOpen] = useState(false);
   const [isGitHubConnected, setIsGitHubConnected] = useState(false);
@@ -53,6 +95,9 @@ export default function InstructorDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [updatingDecision, setUpdatingDecision] = useState(false);
+  const [updatingPublishState, setUpdatingPublishState] = useState(false);
+  const [exportingAssignmentId, setExportingAssignmentId] = useState(null);
+  const [exportMessage, setExportMessage] = useState('');
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -162,6 +207,100 @@ export default function InstructorDashboard() {
     }
   }
 
+  async function handleTogglePublishState() {
+    if (!selectedCourse) return;
+
+    setError('');
+    setUpdatingPublishState(true);
+    try {
+      const response = await api.patch(`/instructor/subjects/${selectedCourse.id}`, {
+        is_published: !selectedCourse.is_published,
+      });
+      const updatedSubject = response.data.subject;
+      setCourses((current) => current.map((course) => (
+        course.id === updatedSubject.id ? { ...course, ...updatedSubject } : course
+      )));
+      setSelectedCourse((current) => (
+        current?.id === updatedSubject.id ? { ...current, ...updatedSubject } : current
+      ));
+    } catch (err) {
+      setError(err.response?.data?.error || 'Failed to update course publishing status.');
+    } finally {
+      setUpdatingPublishState(false);
+    }
+  }
+
+  async function handleDownloadAssignment(assignment) {
+    if (!selectedCourse) return;
+
+    setError('');
+    setExportMessage('');
+    setExportingAssignmentId(assignment.id);
+    try {
+      const destination = typeof window.showDirectoryPicker === 'function'
+        ? await window.showDirectoryPicker({ mode: 'readwrite' })
+        : null;
+      const manifestResponse = await analysisApi.get(
+        `/instructor/assignments/${assignment.id}/submissions/export`,
+      );
+      const manifest = manifestResponse.data;
+      const availableSubmissions = manifest.available_submissions || [];
+      if (availableSubmissions.length === 0) {
+        setExportMessage(
+          manifest.missing_submissions
+            ? `No saved source files are available yet. ${manifest.missing_submissions} earlier submission(s) were not stored.`
+            : 'No student submissions are available for this assignment yet.',
+        );
+        return;
+      }
+
+      if (destination) {
+        const courseDirectory = await destination.getDirectoryHandle(manifest.course_directory, { create: true });
+        const assignmentDirectory = await courseDirectory.getDirectoryHandle(manifest.assignment_directory, { create: true });
+        const fileCount = availableSubmissions.reduce((count, submission) => count + submission.files.length, 0);
+        let filesWritten = 0;
+
+        for (const submission of availableSubmissions) {
+          const studentDirectory = await assignmentDirectory.getDirectoryHandle(submission.student_directory, { create: true });
+          const submissionDirectory = await studentDirectory.getDirectoryHandle(submission.submission_directory, { create: true });
+          for (const file of submission.files) {
+            const response = await analysisApi.get(
+              `/instructor/assignments/${assignment.id}/submissions/${submission.id}/file`,
+              { params: { path: file.path }, responseType: 'blob' },
+            );
+            await writeFileToDirectory(submissionDirectory, file.export_path, response.data);
+            filesWritten += 1;
+            setExportMessage(`Saving assignment files... ${filesWritten} of ${fileCount}`);
+          }
+        }
+
+        setExportMessage(
+          `Saved ${availableSubmissions.length} submission(s) to the selected folder.${manifest.missing_submissions
+            ? ` ${manifest.missing_submissions} earlier submission(s) had no saved source snapshot.`
+            : ''}`,
+        );
+        return;
+      }
+
+      const response = await analysisApi.get(
+        `/instructor/assignments/${assignment.id}/submissions/export.zip`,
+        { responseType: 'blob' },
+      );
+      const filename = `${manifest.assignment_directory}.zip`;
+      await saveZipFile(response.data, filename);
+      setExportMessage(
+        `Downloaded ${availableSubmissions.length} submission(s).${manifest.missing_submissions
+          ? ` ${manifest.missing_submissions} earlier submission(s) had no saved source snapshot.`
+          : ''}`,
+      );
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+      setError(err.response?.data?.detail || err.message || 'Failed to download assignment submissions.');
+    } finally {
+      setExportingAssignmentId(null);
+    }
+  }
+
   const selected = submissions.find((s) => s.id === selectedId);
   const commitMetrics = detailData?.commit_metrics || detailData?.commit_signals?.[0] || null;
 
@@ -246,8 +385,9 @@ export default function InstructorDashboard() {
             <button
               key={item.key}
               className={activeNav === item.key ? 'nav-item active' : 'nav-item'}
+              aria-current={activeNav === item.key ? 'page' : undefined}
               onClick={() => {
-                setActiveNav(item.key);
+                navigate(`/instructor/${item.key}`);
                 if (item.key === 'courses') {
                   setIsCourseMenuOpen((value) => !value);
                 } else {
@@ -298,7 +438,12 @@ export default function InstructorDashboard() {
         </aside>
       )}
 
-      <main className="main-shell">
+      <main
+        className="main-shell"
+        onClick={() => {
+          if (isCourseMenuOpen) setIsCourseMenuOpen(false);
+        }}
+      >
         <header className="topbar">
           <h2>
             {activeNav === 'dashboard'
@@ -494,6 +639,7 @@ export default function InstructorDashboard() {
 
           {activeNav === 'courses' && (
             <div className="panel">
+              {error && <div className="error-banner">{error}</div>}
               {!showCollaboratorRequestsPage && !showNewAssignmentPage ? (
                 <div className="panel-header course-workspace-header">
                   <div className="course-page-title">
@@ -504,6 +650,18 @@ export default function InstructorDashboard() {
                   <div className="course-workspace-actions">
                     <button type="button" className="ghost-button small" disabled={!selectedCourse} onClick={() => setShowNewAssignmentPage(true)}>
                       Create new assignment
+                    </button>
+                    <button
+                      type="button"
+                      className={selectedCourse?.is_published ? 'ghost-button small' : 'primary-button small'}
+                      disabled={!selectedCourse || updatingPublishState}
+                      onClick={handleTogglePublishState}
+                    >
+                      {updatingPublishState
+                        ? 'Updating...'
+                        : selectedCourse?.is_published
+                        ? 'Unpublish course'
+                        : 'Publish to students'}
                     </button>
                     <button type="button" className="primary-button small add-collaborator-button" disabled={!selectedCourse} onClick={() => setShowCollaboratorRequestsPage(true)}>
                       Collaborator Request
@@ -623,6 +781,10 @@ export default function InstructorDashboard() {
                       <div className="course-detail-list">
                         <div><span>Instructor</span><strong>{user?.full_name || 'Assigned instructor'}</strong></div>
                         <div><span>Enrollment</span><strong>{selectedCourse?.enrolled_count || 0} students</strong></div>
+                        <div>
+                          <span>Student visibility</span>
+                          <strong>{selectedCourse?.is_published ? 'Published' : 'Draft - hidden from students'}</strong>
+                        </div>
                         <div><span>Availability</span><strong>{selectedCourse?.is_open ? 'Open' : 'Closed'}</strong></div>
                       </div>
                     </div>
@@ -676,7 +838,20 @@ export default function InstructorDashboard() {
                             </button>
                             <div className="assignment-detail-heading"><span className="muted">Assignment</span><h3>{selectedAssignment.title}</h3><p>Part of {selectedCourse?.subject_code} - {selectedCourse?.subject_title}</p></div>
                             <div className="assignment-detail-grid"><div><span>Due date</span><strong>{selectedAssignment.due}</strong></div><div><span>Created</span><strong>{new Date(selectedAssignment.createdAt).toLocaleDateString()}</strong></div><div><span>Submissions</span><strong>{selectedAssignment.status}</strong></div></div>
-                            <div className="submission-activity"><div className="course-info-section-header"><h3>Submitted by</h3><span className="muted">{orderedSubmissionActivity.length} shown</span></div><div className="submission-activity-list">{orderedSubmissionActivity.map((submission) => <button type="button" key={submission.id} className="submission-activity-row" onClick={() => { fetchSubmissions(); setSelectedId(submission.id); setActiveNav('dashboard'); }}><strong>{submission.student}</strong><span>{new Date(submission.submittedAt).toLocaleString()}</span></button>)}</div></div>
+                            <div className="new-assignment-actions">
+                              <button
+                                type="button"
+                                className="primary-button"
+                                disabled={exportingAssignmentId === selectedAssignment.id}
+                                onClick={() => handleDownloadAssignment(selectedAssignment)}
+                              >
+                                {exportingAssignmentId === selectedAssignment.id
+                                  ? 'Preparing download...'
+                                  : 'Download all student submissions'}
+                              </button>
+                            </div>
+                            {exportMessage && <p className="assignment-form-help" role="status">{exportMessage}</p>}
+                            <div className="submission-activity"><div className="course-info-section-header"><h3>Submitted by</h3><span className="muted">{orderedSubmissionActivity.length} shown</span></div><div className="submission-activity-list">{orderedSubmissionActivity.map((submission) => <button type="button" key={submission.id} className="submission-activity-row" onClick={() => { fetchSubmissions(); setSelectedId(submission.id); navigate('/instructor/dashboard'); }}><strong>{submission.student}</strong><span>{new Date(submission.submittedAt).toLocaleString()}</span></button>)}</div></div>
                           </div>
                         )
                       ) : (

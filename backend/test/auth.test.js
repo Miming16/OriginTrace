@@ -11,7 +11,7 @@ import jwt from 'jsonwebtoken';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { config } from '../src/config.js';
-import { signUserToken } from '../src/auth.js';
+import { SESSION_COOKIE_NAME, signUserToken } from '../src/auth.js';
 
 const FAKE_ID = '00000000-0000-0000-0000-000000000000';
 
@@ -113,4 +113,37 @@ test('authentication is checked before role, and role before the database', asyn
     .get('/api/instructor/submissions')
     .set('Authorization', `Bearer ${tokenFor('student')}`);
   assert.equal(wrongRole.status, 403);
+});
+
+test('a valid HttpOnly session cookie authenticates without a bearer header', async () => {
+  const response = await request(app)
+    .get('/api/instructor/submissions')
+    .set('Cookie', `${SESSION_COOKIE_NAME}=${tokenFor('student')}`);
+  assert.equal(response.status, 403);
+  assert.equal(response.body.error, 'Forbidden');
+});
+
+test('an invalid session cookie is rejected and cleared', async () => {
+  const response = await request(app)
+    .get('/api/instructor/submissions')
+    .set('Cookie', `${SESSION_COOKIE_NAME}=not-a-jwt`);
+  assert.equal(response.status, 401);
+  assert.match(response.headers['set-cookie'][0], /Expires=/);
+});
+
+test('logout clears the session cookie', async () => {
+  const response = await request(app).post('/api/auth/logout');
+  assert.equal(response.status, 204);
+  assert.match(response.headers['set-cookie'][0], new RegExp(`^${SESSION_COOKIE_NAME}=;`));
+  assert.match(response.headers['set-cookie'][0], /HttpOnly/);
+  assert.match(response.headers['set-cookie'][0], /Expires=/);
+});
+
+test('credentialed CORS is enabled for the configured frontend origin', async () => {
+  const response = await request(app)
+    .options('/api/me')
+    .set('Origin', config.frontendOrigin)
+    .set('Access-Control-Request-Method', 'GET');
+  assert.equal(response.headers['access-control-allow-origin'], config.frontendOrigin);
+  assert.equal(response.headers['access-control-allow-credentials'], 'true');
 });

@@ -24,8 +24,13 @@ export default function App() {
               </ProtectedRoute>
             }
           >
-            <Route index element={<InstructorDashboard />} />
+            <Route index element={<Navigate to="dashboard" replace />} />
+            <Route path="dashboard" element={<InstructorDashboard />} />
+            <Route path="courses" element={<InstructorDashboard />} />
+            <Route path="flags" element={<InstructorDashboard />} />
+            <Route path="settings" element={<InstructorDashboard />} />
             <Route path="subjects" element={<Subjects />} />
+            <Route path="*" element={<Navigate to="dashboard" replace />} />
           </Route>
 
           <Route

@@ -23,7 +23,7 @@ services:
       PORT: 8000
       DATABASE_URL: postgres://origintrace:origintrace@db:5432/origintrace
       JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret}
-      FRONTEND_ORIGIN: http://localhost:5173
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
     ports:
       - "8000:8000"
     depends_on:
@@ -40,10 +40,15 @@ services:
     environment:
       DATABASE_URL: postgres://origintrace:origintrace@db:5432/origintrace
       JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
       MAX_UPLOAD_BYTES: 26214400
+      SUBMISSION_STORAGE_DIR: /var/lib/origintrace/submissions
+      MAX_SUBMISSION_SNAPSHOT_BYTES: 262144000
       SELF_CHECK_LIMIT: 3
     ports:
       - "8100:8100"
+    volumes:
+      - submission-data:/var/lib/origintrace/submissions
     depends_on:
       db:
         condition: service_healthy
@@ -55,3 +60,4 @@ services:
 
 volumes:
   postgres-data:
+  submission-data:

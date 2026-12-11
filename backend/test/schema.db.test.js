@@ -255,7 +255,7 @@ test('deleting a user cascades to submissions, fingerprints and risk scores', { 
 
 // --- Evidence for defects, not aspirations. -----------------------------------
 
-test('DEFECT D-01: submissions.language accepts javascript and rejects java', { skip }, async () => {
+test('submissions.language accepts parser-supported Java and rejects unsupported JavaScript', { skip }, async () => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
@@ -270,13 +270,13 @@ test('DEFECT D-01: submissions.language accepts javascript and rejects java', { 
         [user.id, language],
       );
 
-    // The schema allows a language the analysis service cannot parse...
+    // Java is parsed by the analysis service and must be storable.
     await client.query('SAVEPOINT probe');
-    await insert('javascript');
+    await insert('java');
     await client.query('ROLLBACK TO SAVEPOINT probe');
 
-    // ...and rejects one the analysis service does support.
-    await assert.rejects(() => insert('java'), (error) => {
+    // JavaScript has no configured parser and must not be accepted by storage.
+    await assert.rejects(() => insert('javascript'), (error) => {
       assert.equal(error.code, '23514');
       return true;
     });

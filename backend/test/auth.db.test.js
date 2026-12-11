@@ -13,6 +13,7 @@ import test, { after } from 'node:test';
 import request from 'supertest';
 import { app } from '../src/app.js';
 import { pool } from '../src/db.js';
+import { signUserToken } from '../src/auth.js';
 
 const skip = process.env.DATABASE_URL ? false : 'DATABASE_URL is not set';
 
@@ -33,15 +34,19 @@ const login = (idNumber, password) =>
 async function tokenFor(role) {
   const response = await login(SEED[role].id_number, PASSWORD);
   assert.equal(response.status, 200, `could not log in as ${role}: are the seeds loaded?`);
-  return response.body.token;
+  return signUserToken({ ...SEED[role], role });
 }
 
-test('login with correct credentials returns a token and the public user', { skip }, async () => {
+test('login returns the public user and sets an HttpOnly session cookie', { skip }, async () => {
   const response = await login(SEED.instructor.id_number, PASSWORD);
   assert.equal(response.status, 200);
-  assert.deepEqual(Object.keys(response.body).sort(), ['token', 'user']);
-  assert.equal(typeof response.body.token, 'string');
-  assert.equal(response.body.token.split('.').length, 3, 'token is not a JWT');
+  assert.deepEqual(Object.keys(response.body), ['user']);
+  assert.equal(response.body.token, undefined);
+  assert.match(response.headers['set-cookie'][0], /^origintrace_session=/);
+  assert.match(response.headers['set-cookie'][0], /HttpOnly/);
+  assert.match(response.headers['set-cookie'][0], /SameSite=Lax/);
+  assert.match(response.headers['set-cookie'][0], /Path=\//);
+  assert.match(response.headers['set-cookie'][0], /Max-Age=28800/);
   assert.deepEqual(response.body.user, {
     id: SEED.instructor.id,
     id_number: SEED.instructor.id_number,
@@ -86,7 +91,8 @@ test('login with missing fields is 400', { skip }, async () => {
 
 test('GET /api/me returns the same user the token was issued for', { skip }, async () => {
   const response = await login(SEED.student.id_number, PASSWORD);
-  const me = await request(app).get('/api/me').set('Authorization', `Bearer ${response.body.token}`);
+  const cookie = response.headers['set-cookie'][0].split(';', 1)[0];
+  const me = await request(app).get('/api/me').set('Cookie', cookie);
   assert.equal(me.status, 200);
   assert.deepEqual(me.body, { user: response.body.user });
 });

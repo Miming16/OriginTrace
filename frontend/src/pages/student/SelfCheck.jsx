@@ -1,26 +1,33 @@
 import { useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import api, { analysisApi } from '../../api/axios';
 
-
-const DEFAULT_STUDENT_SUBJECTS = [
-  { id: 'cs101', subject_code: 'CS101', subject_title: 'Introduction to Programming', is_open: true },
-  { id: 'cs205', subject_code: 'CS205', subject_title: 'Web Development', is_open: true },
-  { id: 'cs302', subject_code: 'CS302', subject_title: 'Software Engineering', is_open: true },
-];
+const STUDENT_VIEWS = ['dashboard', 'courses', 'history', 'profile'];
 
 const RISK_META = {
   low: { badge: 'Low', cls: 'risk-low', bar: '#22c55e' },
   medium: { badge: 'Medium', cls: 'risk-medium', bar: '#f59e0b' },
   high: { badge: 'High', cls: 'risk-high', bar: '#ef4444' },
 };
+const SUPPORTED_LANGUAGES = [
+  { value: 'c', label: 'C' },
+  { value: 'java', label: 'Java' },
+  { value: 'python', label: 'Python' },
+  { value: 'php', label: 'PHP' },
+];
 
 export default function StudentSelfCheck() {
   const { user, logout } = useAuth();
-  const [activeView, setActiveView] = useState('dashboard');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const section = location.pathname.split('/').filter(Boolean)[1];
+  const activeView = STUDENT_VIEWS.includes(section) ? section : 'dashboard';
   const [repoUrl, setRepoUrl] = useState('');
+  const [language, setLanguage] = useState('python');
   const [result, setResult] = useState(null);
   const [subjects, setSubjects] = useState([]);
+  const [subjectsError, setSubjectsError] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
   const [loadingSubjects, setLoadingSubjects] = useState(true);
@@ -36,6 +43,12 @@ export default function StudentSelfCheck() {
   const [assignments, setAssignments] = useState([]);
   const selectedSubject = subjects.find((subject) => subject.id === selectedSubjectId);
   const remainingChecks = quota.remaining;
+
+  useEffect(() => {
+    if (!STUDENT_VIEWS.includes(section)) {
+      navigate('/student/dashboard', { replace: true });
+    }
+  }, [navigate, section]);
 
   async function loadQuota(subjectId = selectedSubjectId) {
     if (!subjectId) return;
@@ -95,13 +108,14 @@ export default function StudentSelfCheck() {
     async function loadSubjects() {
       try {
         const response = await api.get('/student/subjects');
-        const availableSubjects = response.data.subjects?.length
-          ? response.data.subjects
-          : DEFAULT_STUDENT_SUBJECTS;
+        const availableSubjects = response.data.subjects || [];
         setSubjects(availableSubjects);
         setSelectedSubjectId(availableSubjects[0]?.id || '');
+        setSubjectsError('');
       } catch (error) {
-        setResult({ error: error.response?.data?.error || 'Failed to load your subjects.' });
+        setSubjects([]);
+        setSelectedSubjectId('');
+        setSubjectsError(error.response?.data?.error || 'Failed to load your subjects.');
       } finally {
         setLoadingSubjects(false);
       }
@@ -123,7 +137,7 @@ export default function StudentSelfCheck() {
     if ((!isFinal && remainingChecks <= 0) || !selectedSubjectId || (!repoUrl && !selectedFile)) return;
 
     const formData = new FormData();
-    formData.append('language', 'python');
+    formData.append('language', language);
     formData.append('is_self_check', isFinal ? 'false' : 'true');
     formData.append('subject_id', selectedSubjectId);
     if (selectedAssignment) formData.append('assignment_id', selectedAssignment.id);
@@ -172,7 +186,7 @@ export default function StudentSelfCheck() {
           <div className="student-dashboard-card">
             <span className="student-card-label">Self-Checks Run</span>
             <strong>{history.length}</strong>
-            <button type="button" className="dashboard-history-link" onClick={() => setActiveView('history')}>View history →</button>
+            <button type="button" className="dashboard-history-link" onClick={() => navigate('/student/history')}>View history →</button>
           </div>
           <div className="student-dashboard-card">
             <span className="student-card-label">Last Submission</span>
@@ -203,7 +217,7 @@ export default function StudentSelfCheck() {
                 className="recent-self-check-row"
                 onClick={() => {
                   setSelectedHistoryEntry(entry);
-                  setActiveView('history');
+                  navigate('/student/history');
                 }}
               >
                 <span>{entry.title}</span>
@@ -218,7 +232,23 @@ export default function StudentSelfCheck() {
   }
 
   function renderCourses() {
-    const course = selectedSubject || DEFAULT_STUDENT_SUBJECTS[0];
+    if (loadingSubjects || subjectsError || !selectedSubject) {
+      return (
+        <div className="panel student-course-detail">
+          {loadingSubjects ? (
+            <p className="empty-state">Loading your courses...</p>
+          ) : subjectsError ? (
+            <p className="empty-state">{subjectsError}</p>
+          ) : (
+            <p className="empty-state">
+              No published courses are available. If you have been enrolled, ask your instructor to publish the course.
+            </p>
+          )}
+        </div>
+      );
+    }
+
+    const course = selectedSubject;
 
     if (showSelfCheckForm) {
       return renderSelfCheckForm(course);
@@ -291,6 +321,19 @@ export default function StudentSelfCheck() {
         <h3>{selectedAssignment ? selectedAssignment.name : 'Self-check submission'}</h3>
 
         <form onSubmit={runSelfCheck} className="student-self-check-form">
+          <label htmlFor="self-check-language">Programming language</label>
+          <select
+            id="self-check-language"
+            className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm bg-white mb-3"
+            value={language}
+            onChange={(event) => setLanguage(event.target.value)}
+            disabled={result?.checking}
+            required
+          >
+            {SUPPORTED_LANGUAGES.map((item) => (
+              <option key={item.value} value={item.value}>{item.label}</option>
+            ))}
+          </select>
           <label htmlFor="self-check-repository">Git repository</label>
           <input id="self-check-repository" value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} placeholder="https://github.com/your-org/project" disabled={Boolean(selectedFile)} />
           <div className="student-self-check-or">or</div>
@@ -420,7 +463,7 @@ export default function StudentSelfCheck() {
           className="back-link student-detail-back"
           onClick={() => {
             setSelectedHistoryEntry(null);
-            setActiveView('dashboard');
+            navigate('/student/dashboard');
           }}
         >
           <span className="material-symbols-outlined">arrow_back</span>
@@ -493,8 +536,9 @@ export default function StudentSelfCheck() {
             <button
               key={item.key}
               className={activeView === item.key ? 'nav-item active' : 'nav-item'}
+              aria-current={activeView === item.key ? 'page' : undefined}
               onClick={() => {
-                setActiveView(item.key);
+                navigate(`/student/${item.key}`);
                 if (item.key === 'courses') {
                   setIsCourseMenuOpen((value) => !value);
                 } else {
@@ -526,7 +570,11 @@ export default function StudentSelfCheck() {
             </button>
           </div>
           {subjects.length === 0 ? (
-            <p className="empty-state">No courses are assigned yet.</p>
+            <p className="empty-state">
+              {loadingSubjects
+                ? 'Loading your courses...'
+                : subjectsError || 'No published courses are available. If you have been enrolled, ask your instructor to publish the course.'}
+            </p>
           ) : (
             <nav className="student-course-list" aria-label="My courses">
               {subjects.map((subject) => (

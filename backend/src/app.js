@@ -2,12 +2,19 @@ import bcrypt from 'bcryptjs';
 import cors from 'cors';
 import express from 'express';
 import { config } from './config.js';
-import { allowRoles, requireAuth, signUserToken } from './auth.js';
+import {
+  allowRoles,
+  clearedSessionCookieOptions,
+  requireAuth,
+  SESSION_COOKIE_NAME,
+  sessionCookieOptions,
+  signUserToken,
+} from './auth.js';
 import { requirePool } from './db.js';
 
 export const app = express();
 
-app.use(cors({ origin: config.frontendOrigin }));
+app.use(cors({ origin: config.frontendOrigin, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 
 app.get('/api/health', (_req, res) => {
@@ -31,10 +38,16 @@ app.post('/api/auth/login', async (req, res, next) => {
     }
 
     const { password_hash: _hash, ...publicUser } = user;
-    return res.json({ token: signUserToken(user), user: publicUser });
+    res.cookie(SESSION_COOKIE_NAME, signUserToken(user), sessionCookieOptions);
+    return res.json({ user: publicUser });
   } catch (error) {
     return next(error);
   }
+});
+
+app.post('/api/auth/logout', (_req, res) => {
+  res.clearCookie(SESSION_COOKIE_NAME, clearedSessionCookieOptions);
+  return res.status(204).end();
 });
 
 app.get('/api/me', requireAuth, async (req, res, next) => {
@@ -43,7 +56,10 @@ app.get('/api/me', requireAuth, async (req, res, next) => {
       'SELECT id, id_number, email, role, full_name FROM users WHERE id = $1',
       [req.user.sub],
     );
-    if (!result.rows[0]) return res.status(404).json({ error: 'User not found' });
+    if (!result.rows[0]) {
+      res.clearCookie(SESSION_COOKIE_NAME, clearedSessionCookieOptions);
+      return res.status(404).json({ error: 'User not found' });
+    }
     return res.json({ user: result.rows[0] });
   } catch (error) {
     return next(error);
@@ -503,7 +519,7 @@ app.get('/api/admin/instructors', requireAuth, allowRoles('admin'), async (_req,
 app.get('/api/admin/subjects', requireAuth, allowRoles('admin'), async (_req, res, next) => {
   try {
     const result = await requirePool().query(
-      `SELECT s.id, s.subject_code, s.subject_title, s.school_year, s.semester, u.full_name AS instructor
+      `SELECT s.id, s.subject_code, s.subject_title, s.school_year, s.semester, s.is_published, u.full_name AS instructor
        FROM subjects s
        JOIN users u ON u.id = s.instructor_id
        ORDER BY s.subject_code`,

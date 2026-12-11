@@ -8,21 +8,24 @@
 |---|---|---|---|
 | `db` | PostgreSQL 16 (Docker, `postgres-data` volume) | 5432 | All persistent data. Runs `db/migrations` on the first start of an empty volume. |
 | `api` | Node 22, Express, `pg`, `bcryptjs`, `jsonwebtoken` | 8000 | Login, subjects, enrollments, assignments, dashboards, originality decisions. |
-| `analysis` | Python 3.12, FastAPI, psycopg 3, tree-sitter | 8100 | Ingestion (Git clone or upload), AST fingerprinting, commit-history and provenance analysis, similarity, risk band. Writes submissions and all analysis results. |
+| `analysis` | Python 3.12, FastAPI, psycopg 3, tree-sitter | 8100 | Ingestion (Git clone or upload), AST fingerprinting, commit-history and provenance analysis, similarity, risk band, and instructor submission exports. Writes submissions, analysis results, and assignment source snapshots. |
 | `frontend` | React 18, Vite | 5173 | Not in `docker compose`; run with `npm run dev` in `frontend/`. |
 
 | Variable | Used by | Value / rule |
 |---|---|---|
 | `DATABASE_URL` | api, analysis | `postgres://origintrace:origintrace@db:5432/origintrace` inside compose |
 | `JWT_SECRET` | api, analysis | Must be identical in both, or the analysis service rejects every token |
-| `FRONTEND_ORIGIN` | api (CORS) | `http://localhost:5173`; the analysis service allows the same origin (hardcoded) |
+| `FRONTEND_ORIGIN` | api, analysis (credentialed CORS) | `http://localhost:5173` by default |
 | `MAX_UPLOAD_BYTES` | analysis | 26214400 (25 MB) |
+| `SUBMISSION_STORAGE_DIR` | analysis | `/var/lib/origintrace/submissions`, backed by the `submission-data` Docker volume |
+| `MAX_SUBMISSION_SNAPSHOT_BYTES` | analysis | 262144000 (250 MB) per assignment submission |
+| `MAX_EXPORT_BYTES` | analysis | 1073741824 (1 GB) per assignment export |
 | `SELF_CHECK_LIMIT` | analysis | Fallback daily limit when a subject has none (3) |
 
 ## 2. Authentication and roles
 
-- **Login:** `POST /api/auth/login` with `{ idNumber, password }`. The ID number is trimmed; passwords are bcrypt hashes. Returns `{ token, user: { id, id_number, email, role, full_name } }`. Missing fields → 400; wrong ID or password → 401.
-- **Token:** JWT (HS256), 8-hour expiry, payload `{ sub, role, email }`. Both services verify it with `JWT_SECRET`. The frontend keeps the token in memory only, so a page refresh requires logging in again.
+- **Login:** `POST /api/auth/login` with `{ idNumber, password }`. The ID number is trimmed; passwords are bcrypt hashes. Returns `{ user: { id, id_number, email, role, full_name } }` and sets the `origintrace_session` HttpOnly, SameSite=Lax cookie. Missing fields → 400; wrong ID or password → 401.
+- **Token:** JWT (HS256), 8-hour expiry, payload `{ sub, role, email }`. Both services verify it with `JWT_SECRET`; the browser sends it as a cookie so a refresh restores the session without exposing the JWT to JavaScript. `POST /api/auth/logout` clears the cookie.
 - **Roles:** `student`, `instructor`, `admin`. No or invalid token → 401; valid token with the wrong role → 403.
 - **Email:** still required and unique, but not used to log in. The analysis service compares commit author emails against it (`enrolled_email_mismatch`).
 
@@ -34,7 +37,7 @@
 | `subjects` | A course section | `instructor_id` → users (cascade); `subject_code`, `subject_title`, `school_year` in `YYYY-YY` format, `semester` (`1st sem` or `2nd sem`); `is_published` and `is_open` default **false**; `self_check_limit` default 3 |
 | `enrollments` | Student ↔ subject | unique (`student_id`, `subject_id`); both cascade |
 | `assignments` | Work inside a subject | `subject_id` → subjects (cascade); `title` not blank; `instructions`; `due_at` (optional) |
-| `submissions` | One analysis run | `student_id` (cascade); `subject_id` and `assignment_id` (set null on delete); `source_type` ∈ git, upload; `language` ∈ c, javascript, python, php; `is_self_check`; `status` ∈ pending, processing, complete, failed |
+| `submissions` | One analysis run | `student_id` (cascade); `subject_id` and `assignment_id` (set null on delete); `source_type` ∈ git, upload; `language` ∈ c, java, python, php; `is_self_check`; `status` ∈ pending, processing, complete, failed |
 | `fingerprints` | Winnowed AST hashes | `hash_value` BIGINT (63-bit masked); `file_path` relative, forward slashes; `window_position` ≥ 0 |
 | `commit_signals` | Commit-history findings | `signal_type` ∈ big_bang_commit, zombie_code, low_message_entropy, history_metrics; `severity`; metrics: `commit_count`, `timespan_days`, `has_big_bang`, `low_entropy_count`, `author_committer_match_pct` (0–100) |
 | `provenance_flags` | Authorship anomalies | `flag_type` ∈ author_committer_mismatch, enrolled_email_mismatch, timestamp_anomaly, embedded_authorship_marker, orphan_commit, history_rewritten; `severity`; `flag_level` HARD when severity is high, otherwise SOFT |
@@ -70,7 +73,7 @@ Rules:
 
 ## 5. Express API (port 8000)
 
-All routes except health and login require `Authorization: Bearer <token>`. Errors are JSON `{ error }`.
+All routes except health, login, and logout require the session cookie; Bearer authentication remains supported for API clients. Errors are JSON `{ error }`.
 
 | Method and path | Role | Behaviour |
 |---|---|---|
@@ -104,7 +107,7 @@ A malformed UUID anywhere in a path or query returns 400 instead of 500.
 | Field | Rule |
 |---|---|
 | `source_url` or `upload` | Exactly one. Git URLs must be public (no credentials); the clone times out after 60 seconds. Uploads over 25 MB → 413. |
-| `language` | `python`, `c`, `php` work end to end. `java` passes validation but the database rejects it (see gaps). |
+| `language` | `python`, `c`, `java`, and `php` work end to end; selected by the student for URL and file submissions. |
 | `is_self_check` | Students only. Requires `subject_id`. |
 | `subject_id` | Required for self-checks and with `assignment_id`. |
 | `assignment_id` | Optional. Must belong to `subject_id`. |
@@ -113,10 +116,20 @@ Checks, in order: 400 (bad input) → 404 (subject missing or unpublished, or as
 
 Response: a **student** receives only `{ submission_id, risk_band, guidance }`. An **instructor** receives the full result: files analysed, boilerplate lines excluded, similarity score, matches, commit metrics, provenance flags, and cluster members.
 
+Instructor assignment exports are restricted to assignments in the instructor's own subjects:
+
+| Method and path | Role | Behaviour |
+|---|---|---|
+| `GET /api/instructor/assignments/:id/submissions/export` | instructor | Export manifest for stored final-submission files; reports submissions whose source snapshot is unavailable |
+| `GET /api/instructor/assignments/:id/submissions/:submissionId/file?path=` | instructor | Read one file from a final submission belonging to that assignment |
+| `GET /api/instructor/assignments/:id/submissions/export.zip` | instructor | Download a ZIP rooted at `course / assignment / student / submission` |
+
+Final assignment uploads and Git working-tree snapshots are retained in the `submission-data` volume (Git metadata and dependency/build directories are excluded). Self-checks are not retained. Snapshots persist until the volume is manually removed. Submissions created before snapshot storage was enabled have no source snapshot and are reported as unavailable; they cannot be reconstructed exactly from the stored filename or repository URL.
+
 ## 7. Business rules
 
 1. **Subject lifecycle.** An admin (or the instructor) creates a subject. It starts unpublished and closed. Publishing makes it visible to enrolled students; opening lets them submit. Closed subjects reject submissions (409).
-2. **Two kinds of submission.** A *self-check* is private to the student: limited per day, never listed for instructors, never used as a similarity peer, and never clustered. A *final submission* is visible to the subject's instructor and can belong to an assignment.
+2. **Two kinds of submission.** A *self-check* is private to the student: limited per day, never listed for instructors, never used as a similarity peer, never clustered, and never retained as a downloadable source snapshot. A *final submission* is visible to the subject's instructor and can belong to an assignment; assignment source snapshots are retained in the `submission-data` volume for instructor exports.
 3. **Self-check limit.** `subjects.self_check_limit` (default 3) per student, per subject, per calendar day. The day follows the database clock (UTC), so the count resets at 08:00 Philippine time.
 4. **Similarity.** Source is parsed with tree-sitter, identifiers are normalised, and fingerprints come from k-grams (k = 5) winnowed with a window of 4 (Schleimer, Wilkerson and Aiken, 2003). Overlap = distinct shared fingerprints ÷ distinct fingerprints of the new submission (0 to 1). Comparison is only against **other students' final submissions**, across all subjects. A cluster is recorded when a final submission has matches.
 5. **Risk band.** Overlap ≥ 0.60 → high, ≥ 0.35 → medium, otherwise low. Soft signals (a big-bang commit or any high-severity provenance flag) raise the band by one step at most; on their own they can lift low to medium but never to high.
@@ -143,7 +156,6 @@ Response: a **student** receives only `{ submission_id, risk_band, guidance }`. 
 - **Assignment settings not stored:** points, attempt limit, per-assignment self-check limit, allowed languages, and "accept late" exist in the form only. `due_at` is stored but late submissions are still accepted.
 - **Collaborator requests:** UI only; no table or route.
 - **Zip uploads:** accepted but not extracted, so 0 files are analysed. Single-file uploads work.
-- **Language list mismatch:** the analysis service accepts `java`, the database allows `javascript`. A Java submission fails when saved (500); JavaScript is rejected (400). The frontend currently sends `python` only.
 - **Student guidance text:** the `guidance` sentence can reveal whether flags or matches exist, which conflicts with the team's no-hints decision for students.
 - **Private repositories:** not supported; cloning needs internet access.
 - **`docs/0.5_api_contract.yaml`:** still documents login by email; outdated.

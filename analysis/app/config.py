@@ -3,6 +3,11 @@ import os
 
 DATABASE_URL = os.getenv("DATABASE_URL", "")
 JWT_SECRET = os.getenv("JWT_SECRET", "development-only-secret")
+SESSION_COOKIE_NAME = "origintrace_session"
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))
+MAX_SUBMISSION_SNAPSHOT_BYTES = int(os.getenv("MAX_SUBMISSION_SNAPSHOT_BYTES", str(250 * 1024 * 1024)))
+MAX_EXPORT_BYTES = int(os.getenv("MAX_EXPORT_BYTES", str(1024 * 1024 * 1024)))
+SUBMISSION_STORAGE_DIR = os.getenv("SUBMISSION_STORAGE_DIR", "/var/lib/origintrace/submissions")
 SELF_CHECK_LIMIT = int(os.getenv("SELF_CHECK_LIMIT", "3"))
 SUPPORTED_LANGUAGES = {"c", "java", "python", "php"}

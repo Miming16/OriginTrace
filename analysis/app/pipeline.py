@@ -13,6 +13,7 @@ import tree_sitter_java
 import tree_sitter_php
 import tree_sitter_python
 
+from .artifacts import store_repository_snapshot
 from .config import SUPPORTED_LANGUAGES
 
 HASH_MASK = 0x7FFF_FFFF_FFFF_FFFF
@@ -185,12 +186,19 @@ def analyze_directory(root: Path, language: str, overlap: float = 0.0, enrolled_
     return {"language": language, "files_included": len(files), "boilerplate_lines_excluded": excluded, "fingerprints": fingerprints, "commit_signals": commit_flags, "commit_metrics": commit_metrics, "provenance_flags": provenance_flags, "similarity_score": 0.0, "risk_band": risk_band_value}
 
 
-def analyze_git_url(url: str, language: str, enrolled_email: str | None = None) -> dict:
+def analyze_git_url(
+    url: str,
+    language: str,
+    enrolled_email: str | None = None,
+    submission_id: str | None = None,
+) -> dict:
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / "repository"
         result = subprocess.run(["git", "clone", "--", url, str(target)], capture_output=True, text=True, timeout=60, check=False)
         if result.returncode != 0:
             raise ValueError("Repository could not be cloned")
+        if submission_id:
+            store_repository_snapshot(target, submission_id)
         return analyze_directory(target, language, enrolled_email=enrolled_email)
 
 def risk_band(overlap: float, commit_signals: list[dict], provenance_flags: list[dict]) -> str:

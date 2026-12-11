@@ -29,7 +29,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from app import pipeline
+from app import artifacts, pipeline
 from app.config import DATABASE_URL, JWT_SECRET, SELF_CHECK_LIMIT
 from app.main import app
 
@@ -112,6 +112,42 @@ def instructor():
 
 
 @pytest.fixture
+def other_instructor():
+    user_id = make_user("instructor")
+    yield user_id
+    drop_user(user_id)
+
+
+@pytest.fixture
+def assignment_for_export(instructor, student):
+    with psycopg.connect(DATABASE_URL) as conn:
+        subject_id = str(
+            conn.execute(
+                """INSERT INTO subjects
+                   (instructor_id, subject_code, subject_title, is_published, is_open)
+                   VALUES (%s, 'E2E-EXPORT', 'Export Course', true, true)
+                   RETURNING id""",
+                (instructor,),
+            ).fetchone()[0]
+        )
+        conn.execute(
+            "INSERT INTO enrollments (student_id, subject_id) VALUES (%s, %s)",
+            (student, subject_id),
+        )
+        assignment_id = str(
+            conn.execute(
+                """INSERT INTO assignments (subject_id, title)
+                   VALUES (%s, 'Export Assignment')
+                   RETURNING id""",
+                (subject_id,),
+            ).fetchone()[0]
+        )
+    yield assignment_id, subject_id
+    with psycopg.connect(DATABASE_URL) as conn:
+        conn.execute("DELETE FROM subjects WHERE id = %s", (subject_id,))
+
+
+@pytest.fixture
 def administrator():
     user_id = make_user("admin")
     yield user_id
@@ -144,6 +180,26 @@ def git_repository(tmp_path):
         ["git", "config", "user.name", "Ingestion Probe"],
         ["git", "add", "-A"],
         ["git", "commit", "-q", "-m", "Add the initial solution module"],
+    ]
+    for command in commands:
+        subprocess.run(command, cwd=repository, check=True, capture_output=True)
+    return f"file://{repository}"
+
+
+@pytest.fixture
+def java_git_repository(tmp_path):
+    repository = tmp_path / "java-repository"
+    repository.mkdir()
+    (repository / "Probe.java").write_text(
+        "class Probe { int add(int left, int right) { return left + right; } }\n",
+        encoding="utf-8",
+    )
+    commands = [
+        ["git", "init", "-q", "-b", "main"],
+        ["git", "config", "user.email", "probe@origintrace.test"],
+        ["git", "config", "user.name", "Ingestion Probe"],
+        ["git", "add", "-A"],
+        ["git", "commit", "-q", "-m", "Add the Java probe"],
     ]
     for command in commands:
         subprocess.run(command, cwd=repository, check=True, capture_output=True)
@@ -260,6 +316,109 @@ def test_student_git_analysis_returns_only_safe_summary(client, student, git_rep
         ).fetchone()[0]
     assert row == ("git", git_repository, "python", "complete")
     assert fingerprints > 0
+
+
+def test_assignment_submission_is_stored_and_exported_for_its_instructor(
+    client, student, instructor, other_instructor, assignment_for_export, tmp_path, monkeypatch,
+):
+    assignment_id, subject_id = assignment_for_export
+    monkeypatch.setattr(artifacts, "SUBMISSION_STORAGE_DIR", str(tmp_path / "submission-snapshots"))
+    response = client.post(
+        "/api/analyze",
+        data={
+            "language": "python",
+            "is_self_check": "false",
+            "subject_id": subject_id,
+            "assignment_id": assignment_id,
+        },
+        files=upload("../../solution.py", SMALL_SOURCE),
+        headers=auth(student, "student"),
+    )
+    assert response.status_code == 200, response.text
+    submission_id = response.json()["submission_id"]
+
+    manifest_response = client.get(
+        f"/api/instructor/assignments/{assignment_id}/submissions/export",
+        headers=auth(instructor, "instructor"),
+    )
+    assert manifest_response.status_code == 200, manifest_response.text
+    manifest = manifest_response.json()
+    assert manifest["course_directory"] == "E2E-EXPORT - Export Course"
+    assert manifest["assignment_directory"].startswith("Export Assignment - ")
+    assert manifest["missing_submissions"] == 0
+    assert len(manifest["available_submissions"]) == 1
+    exported_submission = manifest["available_submissions"][0]
+    assert exported_submission["id"] == submission_id
+    assert exported_submission["files"][0]["path"] == "solution.py"
+
+    unauthorized_manifest = client.get(
+        f"/api/instructor/assignments/{assignment_id}/submissions/export",
+        headers=auth(other_instructor, "instructor"),
+    )
+    assert unauthorized_manifest.status_code == 404
+
+    file_response = client.get(
+        f"/api/instructor/assignments/{assignment_id}/submissions/{submission_id}/file",
+        params={"path": "solution.py"},
+        headers=auth(instructor, "instructor"),
+    )
+    assert file_response.status_code == 200
+    assert file_response.content.decode("utf-8") == SMALL_SOURCE
+
+    unauthorized_file = client.get(
+        f"/api/instructor/assignments/{assignment_id}/submissions/{submission_id}/file",
+        params={"path": "solution.py"},
+        headers=auth(other_instructor, "instructor"),
+    )
+    assert unauthorized_file.status_code == 404
+
+    archive_response = client.get(
+        f"/api/instructor/assignments/{assignment_id}/submissions/export.zip",
+        headers=auth(instructor, "instructor"),
+    )
+    assert archive_response.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(archive_response.content)) as archive:
+        member = next(name for name in archive.namelist() if name.endswith("/solution.py"))
+        assert archive.read(member).decode("utf-8") == SMALL_SOURCE
+
+
+def test_java_git_self_check_is_saved_and_visible_in_history(client, student, self_check_subject, java_git_repository):
+    response = client.post(
+        "/api/analyze",
+        data={
+            "language": "java",
+            "source_url": java_git_repository,
+            "is_self_check": "true",
+            "subject_id": self_check_subject,
+        },
+        headers=auth(student, "student"),
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["risk_band"] in {"LOW", "MEDIUM", "HIGH"}
+
+    with psycopg.connect(DATABASE_URL) as conn:
+        submission = conn.execute(
+            """SELECT source_type, source_url, language, is_self_check, status
+               FROM submissions WHERE id = %s AND student_id = %s""",
+            (body["submission_id"], student),
+        ).fetchone()
+        history_entry = conn.execute(
+            """SELECT sub.id, sub.subject_id, risk.risk_band
+               FROM submissions sub
+               LEFT JOIN risk_scores risk ON risk.submission_id = sub.id
+               WHERE sub.student_id = %s AND sub.is_self_check = true
+                 AND sub.subject_id = %s
+               ORDER BY sub.submitted_at DESC
+               LIMIT 1""",
+            (student, self_check_subject),
+        ).fetchone()
+
+    assert submission == ("git", java_git_repository, "java", True, "complete")
+    assert history_entry is not None
+    assert str(history_entry[0]) == body["submission_id"]
+    assert str(history_entry[1]) == self_check_subject
+    assert history_entry[2] == body["risk_band"].lower()
 
 
 def test_instructor_git_analysis_keeps_full_response(client, instructor, git_repository):

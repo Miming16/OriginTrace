@@ -4,9 +4,9 @@ import { useAuth } from '../context/AuthContext';
 import './LoginPage.css';
 
 const ROLE_HOME = {
-  student: '/student',
-  instructor: '/instructor',
-  admin: '/admin',
+  student: '/student/dashboard',
+  instructor: '/instructor/dashboard',
+  admin: '/admin/students',
 };
 
 export default function LoginPage() {
@@ -14,7 +14,8 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
 
-  const { login, loading } = useAuth();
+  const { login, loading, initializing } = useAuth();
+  const isBusy = loading || initializing;
   const navigate = useNavigate();
 
   async function handleSubmit(e) {
@@ -51,7 +52,7 @@ export default function LoginPage() {
               onChange={(e) => setIdNumber(e.target.value)}
               placeholder="e.g. 2023001234"
               required
-              disabled={loading}
+              disabled={isBusy}
             />
           </div>
 
@@ -63,12 +64,12 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              disabled={loading}
+              disabled={isBusy}
             />
           </div>
 
-          <button type="submit" className="login-button" disabled={loading}>
-            {loading ? 'Logging in...' : 'Log In'}
+          <button type="submit" className="login-button" disabled={isBusy}>
+            {initializing ? 'Checking session...' : loading ? 'Logging in...' : 'Log In'}
           </button>
         </form>
       </div>
