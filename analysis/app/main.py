@@ -310,9 +310,9 @@ async def analyze(
         raise HTTPException(status_code=400, detail=str(error)) from error
     if is_self_check and user["role"] != "student":
         raise HTTPException(status_code=400, detail="Only students may create self-checks")
-    if is_self_check and not subject_id:
-        raise HTTPException(status_code=400, detail="subject_id is required for self-checks")
-    if is_self_check:
+    if user["role"] == "student":
+        if not subject_id:
+            raise HTTPException(status_code=400, detail="subject_id is required for student submissions")
         try:
             validate_student_subject(user["sub"], subject_id)
         except PermissionError as error:
@@ -329,8 +329,6 @@ async def analyze(
             raise HTTPException(status_code=400, detail="subject_id is required with assignment_id")
         try:
             validate_assignment(assignment_id, subject_id)
-            if not is_self_check and user["role"] == "student":
-                validate_student_subject(user["sub"], subject_id)
         except PermissionError as error:
             raise HTTPException(status_code=403, detail=str(error)) from error
         except LookupError as error:
