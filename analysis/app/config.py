@@ -1,8 +1,20 @@
 import os
 
 
+_REJECTED_JWT_SECRETS = {
+    "development-only-secret",
+    "replace-this-development-secret",
+    "replace-with-a-development-secret",
+    "secret",
+    "changeme",
+}
+JWT_SECRET = os.getenv("JWT_SECRET", "").strip()
+if len(JWT_SECRET) < 16 or JWT_SECRET in _REJECTED_JWT_SECRETS:
+    raise RuntimeError(
+        "JWT_SECRET must be set to a non-default value at least 16 characters long."
+    )
+
 DATABASE_URL = os.getenv("DATABASE_URL", "")
-JWT_SECRET = os.getenv("JWT_SECRET", "development-only-secret")
 SESSION_COOKIE_NAME = "origintrace_session"
 FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
 MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_BYTES", str(25 * 1024 * 1024)))

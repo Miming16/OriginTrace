@@ -1,14 +1,14 @@
 // WBS 1.4 / 1.4.1.2 / 1.2.1 -- authentication against a real database.
 //
-// Requires db/migrations/001_initial_schema.sql applied and
-// db/seeds/001_dev_users.sql loaded. Skipped automatically when DATABASE_URL is
-// unset, so `npm test` stays green without a database.
+// Requires the database migrations through 016 and db/seeds/001_dev_users.sql
+// loaded. Skipped automatically when DATABASE_URL is unset.
 //
 // Response shapes are checked against docs/0.5_api_contract.yaml; where the
 // implementation and the contract disagree the test records the disagreement as
 // a defect rather than asserting the contract's version.
 
 import assert from 'node:assert/strict';
+import bcrypt from 'bcryptjs';
 import test, { after } from 'node:test';
 import request from 'supertest';
 import { app } from '../src/app.js';
@@ -53,6 +53,7 @@ test('login returns the public user and sets an HttpOnly session cookie', { skip
     email: SEED.instructor.email,
     role: 'instructor',
     full_name: 'Angeline Instructor',
+    must_change_password: false,
   });
 });
 
@@ -95,6 +96,61 @@ test('GET /api/me returns the same user the token was issued for', { skip }, asy
   const me = await request(app).get('/api/me').set('Cookie', cookie);
   assert.equal(me.status, 200);
   assert.deepEqual(me.body, { user: response.body.user });
+});
+
+test('a user can change their password and clear the required-change flag', { skip }, async () => {
+  const suffix = crypto.randomUUID().replaceAll('-', '');
+  const idNumber = suffix.slice(0, 10);
+  const email = `password-change-${suffix}@origintrace.test`;
+  const passwordHash = await bcrypt.hash(PASSWORD, 10);
+  const inserted = await pool.query(
+    `INSERT INTO users (id_number, email, password_hash, role, full_name, must_change_password)
+     VALUES ($1, $2, $3, 'student', 'Password Change Probe', true)
+     RETURNING id`,
+    [idNumber, email, passwordHash],
+  );
+  const token = signUserToken({ id: inserted.rows[0].id, role: 'student', email });
+
+  try {
+    const meBefore = await request(app).get('/api/me').set('Authorization', `Bearer ${token}`);
+    assert.equal(meBefore.status, 200);
+    assert.equal(meBefore.body.user.must_change_password, true);
+
+    const wrongPassword = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ oldPassword: 'wrong-password', newPassword: 'new-password' });
+    assert.equal(wrongPassword.status, 401);
+
+    const weakPassword = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ oldPassword: PASSWORD, newPassword: 'short' });
+    assert.equal(weakPassword.status, 400);
+
+    const samePassword = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ oldPassword: PASSWORD, newPassword: PASSWORD });
+    assert.equal(samePassword.status, 400);
+
+    const changed = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ oldPassword: PASSWORD, newPassword: 'new-password' });
+    assert.equal(changed.status, 200);
+
+    const meAfter = await request(app).get('/api/me').set('Authorization', `Bearer ${token}`);
+    assert.equal(meAfter.status, 200);
+    assert.equal(meAfter.body.user.must_change_password, false);
+
+    const loginWithNewPassword = await login(idNumber, 'new-password');
+    assert.equal(loginWithNewPassword.status, 200);
+    assert.equal(loginWithNewPassword.body.user.must_change_password, false);
+    assert.equal((await login(idNumber, PASSWORD)).status, 401);
+  } finally {
+    await pool.query('DELETE FROM users WHERE id = $1', [inserted.rows[0].id]);
+  }
 });
 
 test('GET /api/me with a token for a deleted user is 404', { skip }, async () => {
@@ -161,10 +217,14 @@ test('admin CSV re-import updates existing student program and year level', { sk
     assert.equal(conflictingId.body.skipped_count, 1);
 
     const { rows } = await pool.query(
-      'SELECT program, year_level FROM users WHERE email = $1',
+      'SELECT program, year_level, must_change_password FROM users WHERE email = $1',
       [email],
     );
-    assert.deepEqual(rows, [{ program: 'BS Software Engineering', year_level: '3rd Year' }]);
+    assert.deepEqual(rows, [{
+      program: 'BS Software Engineering',
+      year_level: '3rd Year',
+      must_change_password: true,
+    }]);
 
     const duplicateInFile = await request(app)
       .post('/api/admin/students/csv')

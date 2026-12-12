@@ -29,7 +29,7 @@ app.post('/api/auth/login', async (req, res, next) => {
 
   try {
     const result = await requirePool().query(
-      'SELECT id, id_number, email, password_hash, role, full_name FROM users WHERE id_number = $1',
+      'SELECT id, id_number, email, password_hash, role, full_name, must_change_password FROM users WHERE id_number = $1',
       [String(idNumber).trim()],
     );
     const user = result.rows[0];
@@ -45,6 +45,43 @@ app.post('/api/auth/login', async (req, res, next) => {
   }
 });
 
+app.post('/api/auth/change-password', requireAuth, async (req, res, next) => {
+  const { oldPassword, newPassword } = req.body || {};
+  if (typeof oldPassword !== 'string' || typeof newPassword !== 'string') {
+    return res.status(400).json({ error: 'Old and new passwords are required' });
+  }
+  if (newPassword.length < 8) {
+    return res.status(400).json({ error: 'New password must be at least 8 characters long' });
+  }
+  if (newPassword === oldPassword) {
+    return res.status(400).json({ error: 'New password must be different from the old password' });
+  }
+
+  try {
+    const pool = requirePool();
+    const result = await pool.query(
+      'SELECT password_hash FROM users WHERE id = $1',
+      [req.user.sub],
+    );
+    const user = result.rows[0];
+    if (!user) {
+      return res.status(404).json({ error: 'User not found' });
+    }
+    if (!(await bcrypt.compare(oldPassword, user.password_hash))) {
+      return res.status(401).json({ error: 'Old password is incorrect' });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      'UPDATE users SET password_hash = $2, must_change_password = false WHERE id = $1',
+      [req.user.sub, passwordHash],
+    );
+    return res.json({ message: 'Password changed successfully' });
+  } catch (error) {
+    return next(error);
+  }
+});
+
 app.post('/api/auth/logout', (_req, res) => {
   res.clearCookie(SESSION_COOKIE_NAME, clearedSessionCookieOptions);
   return res.status(204).end();
@@ -53,7 +90,7 @@ app.post('/api/auth/logout', (_req, res) => {
 app.get('/api/me', requireAuth, async (req, res, next) => {
   try {
     const result = await requirePool().query(
-      'SELECT id, id_number, email, role, full_name FROM users WHERE id = $1',
+      'SELECT id, id_number, email, role, full_name, must_change_password FROM users WHERE id = $1',
       [req.user.sub],
     );
     if (!result.rows[0]) {
@@ -445,8 +482,8 @@ async function importUsersFromCsv(rows, role) {
 
     const passwordHash = await bcrypt.hash('Passw0rd!', 10);
     const result = await pool.query(
-      `INSERT INTO users (id_number, full_name, email, password_hash, role, program, year_level)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)
+      `INSERT INTO users (id_number, full_name, email, password_hash, role, program, year_level, must_change_password)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, true)
        ON CONFLICT DO NOTHING
        RETURNING id, id_number, full_name, email, role, program, year_level`,
       [normalizedId, normalizedName, normalizedEmail, passwordHash, role, normalizedProgram, normalizedYearLevel],

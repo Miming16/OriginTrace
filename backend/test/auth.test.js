@@ -115,6 +115,25 @@ test('authentication is checked before role, and role before the database', asyn
   assert.equal(wrongRole.status, 403);
 });
 
+test('changing a password requires authentication', async () => {
+  const response = await request(app)
+    .post('/api/auth/change-password')
+    .send({ oldPassword: 'old-password', newPassword: 'new-password' });
+  assert.equal(response.status, 401);
+  assert.equal(response.body.error, 'Authentication required');
+});
+
+test('changing a password rejects weak and unchanged passwords', async () => {
+  const token = tokenFor('student');
+  for (const newPassword of ['short', 'old-password']) {
+    const response = await request(app)
+      .post('/api/auth/change-password')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ oldPassword: 'old-password', newPassword });
+    assert.equal(response.status, 400);
+  }
+});
+
 test('a valid HttpOnly session cookie authenticates without a bearer header', async () => {
   const response = await request(app)
     .get('/api/instructor/submissions')

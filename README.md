@@ -21,7 +21,11 @@ The recommended Docker setup installs the API and analysis-service dependencies 
 
 ```powershell
 cd "C:\Users\Capstone"
+Copy-Item .env.example .env
+notepad .env
 ```
+
+Set `JWT_SECRET` in `.env` to a unique secret at least 16 characters long. The services refuse to start with a missing, short, or known default secret.
 
 3. On the first run, or after schema changes, recreate the database volume:
 
@@ -69,7 +73,15 @@ The first PostgreSQL startup runs [001_initial_schema.sql](db/migrations/001_ini
 
 ## Environment Variables
 
-Copy the examples when running services outside Docker:
+For Docker Compose, copy the root example to `.env` and set `JWT_SECRET`:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+The example leaves `JWT_SECRET` empty intentionally. Set it to a unique value with at least 16 characters before starting Compose.
+
+When running services outside Docker, copy their examples:
 
 ```powershell
 Copy-Item backend/.env.example backend/.env
@@ -82,7 +94,7 @@ Backend variables in [backend/.env.example](backend/.env.example):
 |---|---|---|
 | `PORT` | API port | `8000` |
 | `DATABASE_URL` | PostgreSQL connection string | `postgres://origintrace:origintrace@localhost:5432/origintrace` |
-| `JWT_SECRET` | JWT signing secret | Replace with a long random value |
+| `JWT_SECRET` | JWT signing secret | Set a unique value with at least 16 characters |
 | `FRONTEND_ORIGIN` | Allowed CORS origin | `http://localhost:5173` |
 
 Frontend variable in [frontend/.env.example](frontend/.env.example):
@@ -92,6 +104,8 @@ Frontend variable in [frontend/.env.example](frontend/.env.example):
 | `VITE_API_BASE_URL` | API base URL used by Axios | `http://localhost:8000/api` |
 
 Do not commit `.env` files or real secrets.
+
+The backend example leaves `JWT_SECRET` empty intentionally. After copying it to `backend/.env`, set a unique value with at least 16 characters before starting the API.
 
 ## Run Services Locally
 
@@ -117,7 +131,7 @@ In a third terminal, install the Python analysis dependencies and start the anal
 Push-Location analysis
 python -m pip install -r requirements-dev.txt
 $env:DATABASE_URL = "postgres://origintrace:origintrace@localhost:5432/origintrace"
-$env:JWT_SECRET = "replace-with-a-development-secret"
+$env:JWT_SECRET = Read-Host "Enter a unique JWT secret (at least 16 characters)"
 python -m uvicorn app.main:app --host 0.0.0.0 --port 8100
 Pop-Location
 ```

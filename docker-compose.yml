@@ -22,7 +22,7 @@ services:
       NODE_ENV: production
       PORT: 8000
       DATABASE_URL: postgres://origintrace:origintrace@db:5432/origintrace
-      JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
     ports:
       - "8000:8000"
@@ -39,7 +39,7 @@ services:
     build: ./analysis
     environment:
       DATABASE_URL: postgres://origintrace:origintrace@db:5432/origintrace
-      JWT_SECRET: ${JWT_SECRET:-replace-this-development-secret}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN:-http://localhost:5173}
       MAX_UPLOAD_BYTES: 26214400
       SUBMISSION_STORAGE_DIR: /var/lib/origintrace/submissions
