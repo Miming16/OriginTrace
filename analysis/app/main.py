@@ -302,6 +302,9 @@ async def analyze(
     user: dict = Depends(current_user),
 ) -> dict:
     user = require_submission_role(user)
+    # Instructors are not permitted to submit; remove this block if the policy changes.
+    if user["role"] == "instructor":
+        raise HTTPException(status_code=403, detail="Instructors cannot submit.")
     if bool(source_url) == bool(upload):
         raise HTTPException(status_code=400, detail="Provide exactly one repository URL or upload")
     try:
@@ -321,6 +324,8 @@ async def analyze(
             raise HTTPException(status_code=404, detail=str(error)) from error
         except RuntimeError as error:
             raise HTTPException(status_code=409, detail=str(error)) from error
+    if user["role"] == "student" and not is_self_check and not assignment_id:
+        raise HTTPException(status_code=400, detail="assignment_id is required for final submissions")
     if is_self_check and student_checks_used(user["sub"], subject_id) >= student_check_limit(subject_id):
         raise HTTPException(status_code=429, detail="Daily self-check limit reached")
 

@@ -232,14 +232,16 @@ def test_analyze_forbids_the_admin_role(client, administrator):
 
 # --- 2.1 / 2.2 source selection and validation --------------------------------
 
-def test_exactly_one_source_is_required(client, student):
-    neither = client.post("/api/analyze", data={"language": "python"}, headers=auth(student, "student"))
+def test_exactly_one_source_is_required(client, student, assignment_for_export):
+    assignment_id, subject_id = assignment_for_export
+    submission_data = {"language": "python", "subject_id": subject_id, "assignment_id": assignment_id}
+    neither = client.post("/api/analyze", data=submission_data, headers=auth(student, "student"))
     assert neither.status_code == 400
     assert neither.json()["detail"] == "Provide exactly one repository URL or upload"
 
     both = client.post(
         "/api/analyze",
-        data={"language": "python", "source_url": "https://example.test/repo.git"},
+        data={**submission_data, "source_url": "https://example.test/repo.git"},
         files=upload("a.py", SMALL_SOURCE),
         headers=auth(student, "student"),
     )
@@ -247,10 +249,11 @@ def test_exactly_one_source_is_required(client, student):
     assert both.json()["detail"] == "Provide exactly one repository URL or upload"
 
 
-def test_an_unsupported_language_is_rejected_before_any_work(client, student):
+def test_an_unsupported_language_is_rejected_before_any_work(client, student, assignment_for_export):
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "javascript"},
+        data={"language": "javascript", "subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("a.js", "const alpha = 1;"),
         headers=auth(student, "student"),
     )
@@ -265,25 +268,32 @@ def test_only_students_may_create_self_checks(client, instructor):
         files=upload("a.py", SMALL_SOURCE),
         headers=auth(instructor, "instructor"),
     )
-    assert response.status_code == 400
-    assert response.json()["detail"] == "Only students may create self-checks"
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Instructors cannot submit."
 
 
-def test_an_unreachable_repository_fails_cleanly_inside_the_clone_timeout(client, student):
+def test_an_unreachable_repository_fails_cleanly_inside_the_clone_timeout(client, student, assignment_for_export):
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "python", "source_url": "https://example.invalid/does-not-exist.git"},
+        data={
+            "language": "python",
+            "source_url": "https://example.invalid/does-not-exist.git",
+            "subject_id": subject_id,
+            "assignment_id": assignment_id,
+        },
         headers=auth(student, "student"),
     )
     assert response.status_code == 400
     assert response.json()["detail"] == "Repository could not be cloned"
 
 
-def test_an_upload_over_the_size_limit_is_rejected_with_413(client, student, monkeypatch):
+def test_an_upload_over_the_size_limit_is_rejected_with_413(client, student, assignment_for_export, monkeypatch):
+    assignment_id, subject_id = assignment_for_export
     monkeypatch.setattr("app.main.MAX_UPLOAD_BYTES", 64)
     response = client.post(
         "/api/analyze",
-        data={"language": "python"},
+        data={"language": "python", "subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("big.py", "x" * 5000),
         headers=auth(student, "student"),
     )
@@ -293,10 +303,16 @@ def test_an_upload_over_the_size_limit_is_rejected_with_413(client, student, mon
 
 # --- 2.1 the happy path -------------------------------------------------------
 
-def test_student_git_analysis_returns_only_safe_summary(client, student, git_repository):
+def test_student_git_analysis_returns_only_safe_summary(client, student, git_repository, assignment_for_export):
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "python", "source_url": git_repository},
+        data={
+            "language": "python",
+            "source_url": git_repository,
+            "subject_id": subject_id,
+            "assignment_id": assignment_id,
+        },
         headers=auth(student, "student"),
     )
     assert response.status_code == 200, response.text
@@ -382,7 +398,9 @@ def test_assignment_submission_is_stored_and_exported_for_its_instructor(
         assert archive.read(member).decode("utf-8") == SMALL_SOURCE
 
 
-def test_java_git_self_check_is_saved_and_visible_in_history(client, student, self_check_subject, java_git_repository):
+def test_java_git_self_check_without_assignment_is_saved_and_visible_in_history(
+    client, student, self_check_subject, java_git_repository,
+):
     response = client.post(
         "/api/analyze",
         data={
@@ -421,23 +439,27 @@ def test_java_git_self_check_is_saved_and_visible_in_history(client, student, se
     assert history_entry[2] == body["risk_band"].lower()
 
 
-def test_instructor_git_analysis_keeps_full_response(client, instructor, git_repository):
+def test_instructor_git_analysis_is_forbidden(client, instructor, git_repository):
     response = client.post(
         "/api/analyze",
         data={"language": "python", "source_url": git_repository},
         headers=auth(instructor, "instructor"),
     )
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert "matches" in body
-    assert "commit_signals" in body
-    assert "provenance_flags" in body
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Instructors cannot submit."
 
 
-def test_the_same_repository_twice_is_clustered(client, student, git_repository):
+def test_the_same_repository_twice_is_clustered(client, student, git_repository, assignment_for_export):
+    assignment_id, subject_id = assignment_for_export
     headers = auth(student, "student")
-    first = client.post("/api/analyze", data={"language": "python", "source_url": git_repository}, headers=headers)
-    second = client.post("/api/analyze", data={"language": "python", "source_url": git_repository}, headers=headers)
+    submission_data = {
+        "language": "python",
+        "source_url": git_repository,
+        "subject_id": subject_id,
+        "assignment_id": assignment_id,
+    }
+    first = client.post("/api/analyze", data=submission_data, headers=headers)
+    second = client.post("/api/analyze", data=submission_data, headers=headers)
     assert first.status_code == 200 and second.status_code == 200
 
     with psycopg.connect(DATABASE_URL) as conn:
@@ -453,12 +475,20 @@ def test_the_same_repository_twice_is_clustered(client, student, git_repository)
     assert clustered, "resubmitting the same repository did not create a persisted similarity cluster"
 
 
-def test_an_instructor_sees_the_ingested_row_with_its_risk_band(client, student, instructor, git_repository):
+def test_an_instructor_sees_the_ingested_row_with_its_risk_band(
+    client, student, instructor, git_repository, assignment_for_export,
+):
     """The Express API's instructor list is this exact query. Running it here
     proves ingestion leaves a row the dashboard can render."""
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "python", "source_url": git_repository},
+        data={
+            "language": "python",
+            "source_url": git_repository,
+            "subject_id": subject_id,
+            "assignment_id": assignment_id,
+        },
         headers=auth(student, "student"),
     )
     assert response.status_code == 200
@@ -587,7 +617,7 @@ def test_extension_filtering_is_per_language(tmp_path):
 
 # --- Evidence for defects, not aspirations. -----------------------------------
 
-def test_a_normal_sized_submission_is_stored_and_returns_200(client, student):
+def test_a_normal_sized_submission_is_stored_and_returns_200(client, student, assignment_for_export):
     """Regression guard for D-02. winnow() masks every hash to 63 bits, so a
     normal-sized file fits fingerprints.hash_value (signed BIGINT) and saves
     instead of rolling the whole transaction back with a 500."""
@@ -596,9 +626,10 @@ def test_a_normal_sized_submission_is_stored_and_returns_200(client, student):
     assert all(0 <= f["hash_value"] <= INT64_MAX for f in fingerprints), \
         "winnow emitted a value too large for the BIGINT column"
 
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "python"},
+        data={"language": "python", "subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("large.py", LARGE_SOURCE),
         headers=auth(student, "student"),
     )
@@ -614,7 +645,7 @@ def test_a_normal_sized_submission_is_stored_and_returns_200(client, student):
     assert stored > 0, "no fingerprints were stored -- the save rolled back"
 
 
-def test_defect_d08_a_zip_upload_is_stored_with_zero_files(client, student):
+def test_defect_d08_a_zip_upload_is_stored_with_zero_files(client, student, assignment_for_export):
     """WBS 2.2 asks for '.zip upload; extract, validate file types and size'.
     The upload path writes the single uploaded file into a temp directory and
     analyses that directory, so a .zip matches no source extension: the request
@@ -623,9 +654,10 @@ def test_defect_d08_a_zip_upload_is_stored_with_zero_files(client, student):
     with zipfile.ZipFile(archive, "w") as bundle:
         bundle.writestr("src/solution.py", SMALL_SOURCE)
 
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "python"},
+        data={"language": "python", "subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("submission.zip", archive.getvalue()),
         headers=auth(student, "student"),
     )
@@ -639,23 +671,52 @@ def test_defect_d08_a_zip_upload_is_stored_with_zero_files(client, student):
     assert stored == 1, "a submission with nothing in it was still recorded"
 
 
-def test_defect_d01_a_java_submission_returns_500(client, student, tmp_path):
+def test_defect_d01_a_java_submission_returns_500(client, student, assignment_for_export, tmp_path):
     """validate_language accepts 'java' but submissions.language does not, so the
     request dies on the CHECK constraint after the analysis has already run."""
+    assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
-        data={"language": "java"},
+        data={"language": "java", "subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("Alpha.java", "class Alpha { int bravo(int charlie) { return charlie; } }\n"),
         headers=auth(student, "student"),
     )
     assert response.status_code == 500, "java submissions now succeed -- D-01 can be closed"
 
 
-def test_defect_d09_a_missing_language_field_is_422_not_the_documented_400(client, student):
-    """docs/0.5_api_contract.yaml documents 400 for an invalid request body.
-    FastAPI's own validation answers 422 before the handler runs."""
+def test_student_final_submission_requires_assignment(client, student, assignment_for_export):
+    _, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
+        data={"language": "python", "subject_id": subject_id},
+        files=upload("a.py", SMALL_SOURCE),
+        headers=auth(student, "student"),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "assignment_id is required for final submissions"
+
+
+def test_self_check_without_assignment_succeeds(client, student, self_check_subject):
+    response = client.post(
+        "/api/analyze",
+        data={"language": "python", "is_self_check": "true", "subject_id": self_check_subject},
+        files=upload("a.py", SMALL_SOURCE),
+        headers=auth(student, "student"),
+    )
+
+    assert response.status_code == 200, response.text
+
+
+def test_defect_d09_a_missing_language_field_is_422_not_the_documented_400(
+    client, student, assignment_for_export,
+):
+    """docs/0.5_api_contract.yaml documents 400 for an invalid request body.
+    FastAPI's own validation answers 422 before the handler runs."""
+    assignment_id, subject_id = assignment_for_export
+    response = client.post(
+        "/api/analyze",
+        data={"subject_id": subject_id, "assignment_id": assignment_id},
         files=upload("a.py", SMALL_SOURCE),
         headers=auth(student, "student"),
     )
