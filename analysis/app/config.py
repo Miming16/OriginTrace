@@ -10,6 +10,11 @@ MAX_SUBMISSION_SNAPSHOT_BYTES = int(os.getenv("MAX_SUBMISSION_SNAPSHOT_BYTES", s
 MAX_EXPORT_BYTES = int(os.getenv("MAX_EXPORT_BYTES", str(1024 * 1024 * 1024)))
 SUBMISSION_STORAGE_DIR = os.getenv("SUBMISSION_STORAGE_DIR", "/var/lib/origintrace/submissions")
 SELF_CHECK_LIMIT = int(os.getenv("SELF_CHECK_LIMIT", "3"))
+GIT_ALLOWED_HOSTS = tuple(
+    host.strip().lower()
+    for host in os.getenv("GIT_ALLOWED_HOSTS", "github.com,gitlab.com,bitbucket.org").split(",")
+    if host.strip()
+)
 SUPPORTED_LANGUAGES = {"c", "java", "python", "php"}
 LOG_DIR = os.getenv("LOG_DIR", "logs")
 DEMO_MODE = os.getenv("DEMO_MODE", "0") == "1"

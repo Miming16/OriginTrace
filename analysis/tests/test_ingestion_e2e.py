@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import inspect
 import io
+import os
 import subprocess
 import zipfile
 from pathlib import Path
@@ -168,6 +169,24 @@ def upload(name: str, content) -> dict:
 
 
 @pytest.fixture
+def allow_local_git_clone(monkeypatch):
+    monkeypatch.setattr(pipeline, "validate_clone_url", lambda _url: None)
+    original_run = subprocess.run
+
+    def run_with_local_git_protocol(*args, **kwargs):
+        command = args[0] if args else kwargs.get("args", [])
+        if command[:2] == ["git", "clone"]:
+            kwargs["env"] = {
+                **os.environ,
+                **kwargs.get("env", {}),
+                "GIT_ALLOW_PROTOCOL": "https:file",
+            }
+        return original_run(*args, **kwargs)
+
+    monkeypatch.setattr(pipeline.subprocess, "run", run_with_local_git_protocol)
+
+
+@pytest.fixture
 def git_repository(tmp_path):
     """A real local git repository, cloned over file:// so the clone path is
     exercised without depending on the network."""
@@ -272,7 +291,7 @@ def test_only_students_may_create_self_checks(client, instructor):
     assert response.json()["detail"] == "Instructors cannot submit."
 
 
-def test_an_unreachable_repository_fails_cleanly_inside_the_clone_timeout(client, student, assignment_for_export):
+def test_non_allowlisted_repository_is_rejected(client, student, assignment_for_export):
     assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
@@ -285,7 +304,7 @@ def test_an_unreachable_repository_fails_cleanly_inside_the_clone_timeout(client
         headers=auth(student, "student"),
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == "Repository could not be cloned"
+    assert response.json()["detail"] == "Repository host is not allowed."
 
 
 def test_an_upload_over_the_size_limit_is_rejected_with_413(client, student, assignment_for_export, monkeypatch):
@@ -303,7 +322,9 @@ def test_an_upload_over_the_size_limit_is_rejected_with_413(client, student, ass
 
 # --- 2.1 the happy path -------------------------------------------------------
 
-def test_student_git_analysis_returns_only_safe_summary(client, student, git_repository, assignment_for_export):
+def test_student_git_analysis_returns_only_safe_summary(
+    client, student, git_repository, assignment_for_export, allow_local_git_clone,
+):
     assignment_id, subject_id = assignment_for_export
     response = client.post(
         "/api/analyze",
@@ -399,7 +420,7 @@ def test_assignment_submission_is_stored_and_exported_for_its_instructor(
 
 
 def test_java_git_self_check_without_assignment_is_saved_and_visible_in_history(
-    client, student, self_check_subject, java_git_repository,
+    client, student, self_check_subject, java_git_repository, allow_local_git_clone,
 ):
     response = client.post(
         "/api/analyze",
@@ -449,7 +470,9 @@ def test_instructor_git_analysis_is_forbidden(client, instructor, git_repository
     assert response.json()["detail"] == "Instructors cannot submit."
 
 
-def test_the_same_repository_twice_is_clustered(client, student, git_repository, assignment_for_export):
+def test_the_same_repository_twice_is_clustered(
+    client, student, git_repository, assignment_for_export, allow_local_git_clone,
+):
     assignment_id, subject_id = assignment_for_export
     headers = auth(student, "student")
     submission_data = {
@@ -476,7 +499,7 @@ def test_the_same_repository_twice_is_clustered(client, student, git_repository,
 
 
 def test_an_instructor_sees_the_ingested_row_with_its_risk_band(
-    client, student, instructor, git_repository, assignment_for_export,
+    client, student, instructor, git_repository, assignment_for_export, allow_local_git_clone,
 ):
     """The Express API's instructor list is this exact query. Running it here
     proves ingestion leaves a row the dashboard can render."""

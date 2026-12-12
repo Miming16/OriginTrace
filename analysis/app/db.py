@@ -5,7 +5,7 @@ from contextlib import contextmanager
 import psycopg
 
 from .config import DATABASE_URL
-from .pipeline import risk_band
+from .pipeline import risk_band, sanitize_url
 
 @contextmanager
 def connection():
@@ -82,6 +82,7 @@ def save_analysis(
     assignment_id: str | None = None,
     submission_id: str | None = None,
 ) -> tuple[str, list[str]]:
+    source_url = sanitize_url(source_url)
     with connection() as conn:
         submission = conn.execute(
             """INSERT INTO submissions

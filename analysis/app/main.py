@@ -29,7 +29,7 @@ from .artifacts import (
 from .config import DEMO_MODE, FRONTEND_ORIGIN, MAX_EXPORT_BYTES, MAX_UPLOAD_BYTES, VISUALIZER_DIR
 from .db import connection, save_analysis, student_check_limit, student_checks_used, validate_assignment, validate_student_subject
 from .logger import RunLog, log_status, new_run_id, short_id
-from .pipeline import analyze_directory, analyze_git_url, risk_band, validate_language
+from .pipeline import analyze_directory, analyze_git_url, risk_band, sanitize_url, validate_language
 
 
 @asynccontextmanager
@@ -355,7 +355,7 @@ async def analyze(
                 user=short_id(user["sub"]),
                 role=user["role"],
                 src="git" if source_url else "upload",
-                source=source_url or upload.filename,
+                source=sanitize_url(source_url) if source_url else upload.filename,
                 lang=language.lower().strip(),
                 self_check=is_self_check,
                 subject=short_id(subject_id),

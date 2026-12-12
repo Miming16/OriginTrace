@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import subprocess
 import tempfile
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from tree_sitter import Language, Parser
 import tree_sitter_c
@@ -15,7 +17,7 @@ import tree_sitter_php
 import tree_sitter_python
 
 from .artifacts import store_repository_snapshot
-from .config import SUPPORTED_LANGUAGES
+from .config import GIT_ALLOWED_HOSTS, SUPPORTED_LANGUAGES
 from .logger import RunLog, new_run_id
 
 HASH_MASK = 0x7FFF_FFFF_FFFF_FFFF
@@ -218,17 +220,20 @@ def analyze_git_url(
     log: RunLog | None = None,
     inspect: Callable[[Path], None] | None = None,
 ) -> dict:
+    validate_clone_url(url)
     with tempfile.TemporaryDirectory() as directory:
         target = Path(directory) / "repository"
         with RunLog("clone", run_id or new_run_id()) as clone_log:
-            clone_log.write("start", url=url, path=str(target))
+            safe_url = sanitize_url(url)
+            clone_log.write("start", url=safe_url, path=str(target))
             try:
                 result = subprocess.run(
-                    ["git", "clone", "--", url, str(target)],
+                    ["git", "clone", "--depth", "50", "--single-branch", "--", url, str(target)],
                     capture_output=True,
                     text=True,
                     timeout=60,
                     check=False,
+                    env={**os.environ, "GIT_ALLOW_PROTOCOL": "https"},
                 )
             except subprocess.TimeoutExpired:
                 clone_log.write("fail", "E", error="clone took longer than 60s", ms=clone_log.ms())
@@ -238,6 +243,7 @@ def analyze_git_url(
                     line for line in result.stderr.splitlines()
                     if line.strip() and not line.startswith("Cloning into")
                 )
+                git_error = git_error.replace(url, safe_url)
                 clone_log.write("fail", "E", rc=result.returncode, error=git_error, ms=clone_log.ms())
                 raise ValueError("Repository could not be cloned")
             clone_log.write("done", ms=clone_log.ms(), **clone_summary(target))
@@ -247,6 +253,23 @@ def analyze_git_url(
         if inspect:
             inspect(target)
         return result
+
+
+def sanitize_url(url: str) -> str:
+    return re.sub(r"(?<=://)[^/?#@\s]*@", "", url, count=1)
+
+
+def validate_clone_url(url: str) -> None:
+    try:
+        parsed_url = urlsplit(url)
+        hostname = parsed_url.hostname
+    except ValueError as error:
+        raise ValueError("Repository URL must use HTTPS and an allowed host.") from error
+
+    if parsed_url.scheme != "https":
+        raise ValueError("Repository URL must use HTTPS.")
+    if not hostname or hostname.lower() not in GIT_ALLOWED_HOSTS:
+        raise ValueError("Repository host is not allowed.")
 
 
 def clone_summary(target: Path) -> dict:

@@ -30,7 +30,7 @@ from .config import LOG_DIR
 from .logger import RunLog, new_run_id
 from .pipeline import (
     HIGH_OVERLAP, LANGUAGE_MODULES, MEDIUM_OVERLAP, analyze_git_url, normalized_ast,
-    remove_boilerplate, risk_band, source_files, validate_language, winnow,
+    remove_boilerplate, risk_band, sanitize_url, source_files, validate_language, winnow,
 )
 
 router = APIRouter(prefix="/api/demo")
@@ -155,7 +155,7 @@ def snapshot_code(root: Path, language: str) -> dict:
 
 def build_saved(run_id: str, url: str, language: str, head: str | None, result: dict, code: dict) -> dict:
     return {
-        "run_id": run_id, "url": url, "language": language, "head": head,
+        "run_id": run_id, "url": sanitize_url(url), "language": language, "head": head,
         "files_included": result["files_included"],
         "fingerprint_count": len(result["fingerprints"]),
         "saved_at": datetime.now().isoformat(timespec="seconds"),
@@ -209,7 +209,7 @@ def demo_clone(request: CloneRequest) -> dict:
             code.update(snapshot_code(target, language))
 
     with RunLog("analysis", run_id) as log:
-        log.write("start", src="git", source=url, lang=language, demo=True)
+        log.write("start", src="git", source=sanitize_url(url), lang=language, demo=True)
         try:
             result = analyze_git_url(url, language, run_id=run_id, log=log, inspect=keep_code)
             log.write("done", ms=log.ms())
