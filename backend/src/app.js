@@ -671,7 +671,9 @@ app.delete('/api/admin/enrollments/:id', requireAuth, allowRoles('admin'), async
 });
 
 app.use((error, _req, res, _next) => {
-  const status = error.status || (error.code === '22P02' ? 400 : 500);
-  if (status === 500) console.error(error);
-  res.status(status).json({ error: status === 500 ? 'Internal server error' : error.message });
+  const isInvalidId = error.code === '22P02';
+  const status = error.status || (isInvalidId ? 400 : 500);
+  if (status === 500 || isInvalidId) console.error(error);
+  const message = isInvalidId ? 'Invalid ID' : status === 500 ? 'Internal server error' : error.message;
+  res.status(status).json({ error: message });
 });

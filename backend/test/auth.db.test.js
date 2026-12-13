@@ -175,6 +175,15 @@ test('GET /api/instructor/submissions is 200 with an empty list on a fresh datab
   assert.deepEqual(response.body.submissions, []);
 });
 
+test('malformed instructor submission ID returns a generic 400', { skip }, async () => {
+  const token = await tokenFor('instructor');
+  const response = await request(app)
+    .get('/api/instructor/submissions/not-a-uuid')
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(response.status, 400);
+  assert.deepEqual(response.body, { error: 'Invalid ID' });
+});
+
 test('admin CSV re-import updates existing student program and year level', { skip }, async () => {
   const token = await tokenFor('admin');
   const suffix = crypto.randomUUID().replaceAll('-', '');
