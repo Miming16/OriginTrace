@@ -22,6 +22,8 @@ export default function AdminPanel() {
 
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
+  const [enrollmentStudentPage, setEnrollmentStudentPage] = useState(1);
+  const [enrollmentView, setEnrollmentView] = useState('add');
   const [selectedInstructor, setSelectedInstructor] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
@@ -210,6 +212,11 @@ export default function AdminPanel() {
   const paginatedStudents = filteredStudents.slice(
     (studentPage - 1) * STUDENTS_PER_PAGE,
     studentPage * STUDENTS_PER_PAGE,
+  );
+  const enrollmentStudentPageCount = Math.ceil(students.length / STUDENTS_PER_PAGE);
+  const paginatedEnrollmentStudents = students.slice(
+    (enrollmentStudentPage - 1) * STUDENTS_PER_PAGE,
+    enrollmentStudentPage * STUDENTS_PER_PAGE,
   );
 
   return (
@@ -506,61 +513,155 @@ export default function AdminPanel() {
 
         {activeTab === 'enrollments' && (
           <section>
-            <form onSubmit={handleEnroll} className="bg-white border border-border-standard rounded-xl p-5 mb-6 shadow-sm space-y-3">
-          <h3 className="font-bold text-sm">Enroll student</h3>
-          <div>
-            <label htmlFor="subject-select" className="text-xs font-semibold text-slate-text-secondary block mb-1">
-              Select subject
-            </label>
-            <select
-              id="subject-select"
-              value={selectedSubject}
-              onChange={(e) => setSelectedSubject(e.target.value)}
-              required
-              disabled={submitting || loading}
-              className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
+            <div className="flex gap-2 border-b border-border-standard mb-5" role="group" aria-label="Enrollment views">
+              <button
+                type="button"
+                id="enroll-students-tab"
+                aria-pressed={enrollmentView === 'add'}
+                aria-controls="enroll-students-panel"
+                onClick={() => setEnrollmentView('add')}
+                className={`px-4 py-2 text-sm font-semibold border-b-2 ${enrollmentView === 'add' ? 'border-secondary text-secondary' : 'border-transparent text-slate-text-muted hover:text-primary'}`}
+              >
+                Enroll students
+              </button>
+              <button
+                type="button"
+                id="current-enrollments-tab"
+                aria-pressed={enrollmentView === 'current'}
+                aria-controls="current-enrollments-panel"
+                onClick={() => setEnrollmentView('current')}
+                className={`px-4 py-2 text-sm font-semibold border-b-2 ${enrollmentView === 'current' ? 'border-secondary text-secondary' : 'border-transparent text-slate-text-muted hover:text-primary'}`}
+              >
+                Current enrollments ({enrollments.length})
+              </button>
+            </div>
+            {enrollmentView === 'add' && (
+            <form
+              id="enroll-students-panel"
+              role="region"
+              aria-labelledby="enroll-students-tab"
+              onSubmit={handleEnroll}
+              className="bg-white border border-border-standard rounded-xl p-5 mb-6 shadow-sm space-y-3"
             >
-              <option value="">-- Choose subject --</option>
-              {subjects.map((sub) => (
-                <option key={sub.id} value={sub.id}>
-                  {sub.subject_code} - {sub.subject_title}{sub.is_published ? '' : ' (Draft - hidden from students until published)'}
-                </option>
-              ))}
-            </select>
-          </div>
+              <h3 className="font-bold text-sm">Enroll students</h3>
+              <div>
+                <label htmlFor="subject-select" className="text-xs font-semibold text-slate-text-secondary block mb-1">
+                  Select subject
+                </label>
+                <select
+                  id="subject-select"
+                  value={selectedSubject}
+                  onChange={(e) => setSelectedSubject(e.target.value)}
+                  required
+                  disabled={submitting || loading}
+                  className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
+                >
+                  <option value="">-- Choose subject --</option>
+                  {subjects.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.subject_code} - {sub.subject_title}{sub.is_published ? '' : ' (Draft - hidden from students until published)'}
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-          <div>
-            <label htmlFor="student-select" className="text-xs font-semibold text-slate-text-secondary block mb-1">
-              Select students
-            </label>
-            <select
-              id="student-select"
-              multiple
-              size={Math.min(Math.max(students.length, 3), 6)}
-              value={selectedStudents}
-              onChange={(e) => setSelectedStudents(Array.from(e.target.selectedOptions, (option) => option.value))}
-              required
-              disabled={submitting || loading}
-              className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm"
-            >
-              {students.map((student) => (
-                <option key={student.id} value={student.id}>{student.full_name} ({student.email})</option>
-              ))}
-            </select>
-            <p className="text-xs text-slate-text-muted mt-1">
-              Hold Ctrl (Windows) or Command (Mac) to select multiple students.
-            </p>
-          </div>
+              <div>
+                <p className="text-xs font-semibold text-slate-text-secondary mb-2">
+                  Select students ({selectedStudents.length} selected)
+                </p>
+                <div className="bg-white border border-border-standard rounded-xl overflow-hidden">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="bg-surface-container-low border-b border-border-standard">
+                          <th className="w-10 px-4 py-2 text-left font-semibold text-slate-text-muted">Select</th>
+                          <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">ID number</th>
+                          <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Full name</th>
+                          <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Email</th>
+                          <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Program</th>
+                          <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Year level</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-standard">
+                        {paginatedEnrollmentStudents.map((student) => {
+                          const studentId = String(student.id);
+                          return (
+                            <tr key={student.id}>
+                              <td className="px-4 py-2">
+                                <input
+                                  type="checkbox"
+                                  checked={selectedStudents.includes(studentId)}
+                                  onChange={(event) => {
+                                    const { checked } = event.target;
+                                    setSelectedStudents((current) => (
+                                      checked
+                                        ? [...current, studentId]
+                                        : current.filter((id) => id !== studentId)
+                                    ));
+                                  }}
+                                  disabled={submitting || loading}
+                                  aria-label={`Select ${student.full_name}`}
+                                />
+                              </td>
+                              <td className="px-4 py-2">{student.id_number}</td>
+                              <td className="px-4 py-2">{student.full_name}</td>
+                              <td className="px-4 py-2">{student.email}</td>
+                              <td className="px-4 py-2">{student.program || '—'}</td>
+                              <td className="px-4 py-2">{student.year_level || '—'}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!students.length && (
+                    <p className="p-6 text-sm text-slate-text-muted">No students found.</p>
+                  )}
+                  {enrollmentStudentPageCount > 1 && (
+                    <div className="flex items-center justify-between border-t border-border-standard px-4 py-3">
+                      <p className="text-sm text-slate-text-muted" aria-live="polite">
+                        Showing {(enrollmentStudentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(enrollmentStudentPage * STUDENTS_PER_PAGE, students.length)} of {students.length} students
+                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEnrollmentStudentPage((page) => page - 1)}
+                          disabled={enrollmentStudentPage === 1}
+                          className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                          aria-label="Previous enrollment students page"
+                        >
+                          Previous
+                        </button>
+                        <span className="text-sm text-slate-text-muted" aria-label={`Page ${enrollmentStudentPage} of ${enrollmentStudentPageCount}`}>
+                          {enrollmentStudentPage} / {enrollmentStudentPageCount}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setEnrollmentStudentPage((page) => page + 1)}
+                          disabled={enrollmentStudentPage === enrollmentStudentPageCount}
+                          className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                          aria-label="Next enrollment students page"
+                        >
+                          Next
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
 
-          <button
-            type="submit"
-            disabled={submitting || loading}
-            className="w-full bg-secondary text-white py-2.5 rounded-lg text-sm font-bold hover:opacity-90 transition disabled:opacity-50"
-          >
-            {submitting ? 'Enrolling…' : 'Enroll students'}
-          </button>
-        </form>
+              <button
+                type="submit"
+                disabled={submitting || loading || !selectedStudents.length}
+                className="w-full bg-secondary text-white py-2.5 rounded-lg text-sm font-bold hover:opacity-90 transition disabled:opacity-50"
+              >
+                {submitting ? 'Enrolling…' : 'Enroll students'}
+              </button>
+            </form>
+            )}
 
+            {enrollmentView === 'current' && (
+              <div id="current-enrollments-panel" role="region" aria-labelledby="current-enrollments-tab">
         <h3 className="font-bold text-sm mb-3">Current enrollments</h3>
         {loading ? (
           <p className="text-sm text-slate-text-muted">Loading enrollments…</p>
@@ -590,6 +691,8 @@ export default function AdminPanel() {
             </table>
           </div>
         )}
+              </div>
+            )}
           </section>
         )}
         </div>
