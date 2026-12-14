@@ -410,7 +410,16 @@ export default function InstructorDashboard() {
 
         <div className="sidebar-footer">
           <span>{user?.full_name || 'Instructor'}</span>
-          <button className="logout-link" onClick={logout}>Logout</button>
+          <button
+            type="button"
+            className="logout-link"
+            onClick={logout}
+            aria-label="Logout"
+            title="Logout"
+          >
+            <span className="material-symbols-outlined" aria-hidden="true">logout</span>
+            <span className="logout-label">Logout</span>
+          </button>
         </div>
       </aside>
 

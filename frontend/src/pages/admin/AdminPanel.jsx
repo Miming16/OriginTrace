@@ -23,7 +23,9 @@ export default function AdminPanel() {
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
   const [enrollmentStudentPage, setEnrollmentStudentPage] = useState(1);
+  const [enrollmentStudentFilter, setEnrollmentStudentFilter] = useState('');
   const [enrollmentView, setEnrollmentView] = useState('add');
+  const [subjectView, setSubjectView] = useState('create');
   const [selectedInstructor, setSelectedInstructor] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
@@ -213,11 +215,17 @@ export default function AdminPanel() {
     (studentPage - 1) * STUDENTS_PER_PAGE,
     studentPage * STUDENTS_PER_PAGE,
   );
-  const enrollmentStudentPageCount = Math.ceil(students.length / STUDENTS_PER_PAGE);
-  const paginatedEnrollmentStudents = students.slice(
+  const filteredEnrollmentStudents = students.filter((student) => (
+    (student.full_name || '').toLowerCase().includes(enrollmentStudentFilter.trim().toLowerCase())
+  ));
+  const enrollmentStudentPageCount = Math.ceil(filteredEnrollmentStudents.length / STUDENTS_PER_PAGE);
+  const paginatedEnrollmentStudents = filteredEnrollmentStudents.slice(
     (enrollmentStudentPage - 1) * STUDENTS_PER_PAGE,
     enrollmentStudentPage * STUDENTS_PER_PAGE,
   );
+  const currentPageStudentIds = paginatedEnrollmentStudents.map((student) => String(student.id));
+  const allCurrentPageStudentsSelected = currentPageStudentIds.length > 0
+    && currentPageStudentIds.every((studentId) => selectedStudents.includes(studentId));
 
   return (
     <div className={`admin-layout flex min-h-screen bg-background text-primary ${isSidebarCollapsed ? 'admin-sidebar-collapsed' : ''}`}>
@@ -378,7 +386,36 @@ export default function AdminPanel() {
 
         {activeTab === 'subjects' && (
           <section>
-            <form onSubmit={handleCreateSubject} className="bg-white border border-border-standard rounded-xl p-5 mb-6 shadow-sm space-y-3">
+            <div className="flex gap-2 border-b border-border-standard mb-5" role="group" aria-label="Subject views">
+              <button
+                type="button"
+                id="create-subject-tab"
+                aria-pressed={subjectView === 'create'}
+                aria-controls="create-subject-panel"
+                onClick={() => setSubjectView('create')}
+                className={`px-4 py-2 text-sm font-semibold border-b-2 ${subjectView === 'create' ? 'border-secondary text-secondary' : 'border-transparent text-slate-text-muted hover:text-primary'}`}
+              >
+                Create subject
+              </button>
+              <button
+                type="button"
+                id="subjects-list-tab"
+                aria-pressed={subjectView === 'list'}
+                aria-controls="subjects-list-panel"
+                onClick={() => setSubjectView('list')}
+                className={`px-4 py-2 text-sm font-semibold border-b-2 ${subjectView === 'list' ? 'border-secondary text-secondary' : 'border-transparent text-slate-text-muted hover:text-primary'}`}
+              >
+                Subjects ({subjects.length})
+              </button>
+            </div>
+            {subjectView === 'create' && (
+            <form
+              id="create-subject-panel"
+              role="region"
+              aria-labelledby="create-subject-tab"
+              onSubmit={handleCreateSubject}
+              className="bg-white border border-border-standard rounded-xl p-5 mb-6 shadow-sm space-y-3"
+            >
               <h3 className="font-bold text-sm">Create subject</h3>
               <input
                 type="text"
@@ -444,7 +481,9 @@ export default function AdminPanel() {
                 {submitting ? 'Creating…' : 'Create subject'}
               </button>
             </form>
-
+            )}
+            {subjectView === 'list' && (
+            <div id="subjects-list-panel" role="region" aria-labelledby="subjects-list-tab">
             <h3 className="font-bold text-sm mb-4">Subjects</h3>
             <div className="bg-white border border-border-standard rounded-xl overflow-hidden shadow-sm">
               <table className="w-full text-sm">
@@ -471,6 +510,8 @@ export default function AdminPanel() {
               </table>
               {!subjects.length && <p className="p-6 text-sm text-slate-text-muted">No subjects found.</p>}
             </div>
+            </div>
+            )}
           </section>
         )}
 
@@ -566,15 +607,45 @@ export default function AdminPanel() {
               </div>
 
               <div>
-                <p className="text-xs font-semibold text-slate-text-secondary mb-2">
-                  Select students ({selectedStudents.length} selected)
-                </p>
+                <div className="flex flex-col gap-2 mb-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-xs font-semibold text-slate-text-secondary">
+                    Select students ({selectedStudents.length} selected)
+                  </p>
+                  <input
+                    type="search"
+                    aria-label="Search students by name"
+                    placeholder="Search by student name"
+                    value={enrollmentStudentFilter}
+                    onChange={(event) => {
+                      setEnrollmentStudentFilter(event.target.value);
+                      setEnrollmentStudentPage(1);
+                    }}
+                    disabled={submitting || loading}
+                    className="w-full sm:w-72 border border-border-standard rounded-lg px-3 py-2 text-sm bg-white"
+                  />
+                </div>
                 <div className="bg-white border border-border-standard rounded-xl overflow-hidden">
                   <div className="overflow-x-auto">
                     <table className="w-full text-sm">
                       <thead>
                         <tr className="bg-surface-container-low border-b border-border-standard">
-                          <th className="w-10 px-4 py-2 text-left font-semibold text-slate-text-muted">Select</th>
+                          <th className="w-10 px-4 py-2 text-left">
+                            <input
+                              type="checkbox"
+                              checked={allCurrentPageStudentsSelected}
+                              onChange={(event) => {
+                                const { checked } = event.target;
+                                const pageStudentIds = new Set(currentPageStudentIds);
+                                setSelectedStudents((current) => (
+                                  checked
+                                    ? [...new Set([...current, ...currentPageStudentIds])]
+                                    : current.filter((studentId) => !pageStudentIds.has(studentId))
+                                ));
+                              }}
+                              disabled={submitting || loading || !currentPageStudentIds.length}
+                              aria-label="Select all students on this page"
+                            />
+                          </th>
                           <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">ID number</th>
                           <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Full name</th>
                           <th className="text-left px-4 py-2 font-semibold text-slate-text-muted">Email</th>
@@ -614,13 +685,15 @@ export default function AdminPanel() {
                       </tbody>
                     </table>
                   </div>
-                  {!students.length && (
-                    <p className="p-6 text-sm text-slate-text-muted">No students found.</p>
+                  {!filteredEnrollmentStudents.length && (
+                    <p className="p-6 text-sm text-slate-text-muted">
+                      {students.length ? 'No students match that name.' : 'No students found.'}
+                    </p>
                   )}
                   {enrollmentStudentPageCount > 1 && (
                     <div className="flex items-center justify-between border-t border-border-standard px-4 py-3">
                       <p className="text-sm text-slate-text-muted" aria-live="polite">
-                        Showing {(enrollmentStudentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(enrollmentStudentPage * STUDENTS_PER_PAGE, students.length)} of {students.length} students
+                        Showing {(enrollmentStudentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(enrollmentStudentPage * STUDENTS_PER_PAGE, filteredEnrollmentStudents.length)} of {filteredEnrollmentStudents.length} students
                       </p>
                       <div className="flex items-center gap-2">
                         <button
