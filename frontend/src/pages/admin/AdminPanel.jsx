@@ -5,6 +5,7 @@ import { useAuth } from '../../context/AuthContext';
 import api from '../../api/axios';
 
 const ADMIN_TABS = ['students', 'faculty', 'subjects', 'enrollments'];
+const STUDENTS_PER_PAGE = 10;
 const SCHOOL_YEAR_OPTIONS = Array.from({ length: 5 }, (_, index) => {
   const startYear = new Date().getFullYear() + index;
   return `${startYear}-${String(startYear + 1).slice(-2)}`;
@@ -24,6 +25,7 @@ export default function AdminPanel() {
   const [selectedInstructor, setSelectedInstructor] = useState('');
   const [programFilter, setProgramFilter] = useState('');
   const [yearLevelFilter, setYearLevelFilter] = useState('');
+  const [studentPage, setStudentPage] = useState(1);
   const [subjectCode, setSubjectCode] = useState('');
   const [subjectTitle, setSubjectTitle] = useState('');
   const [schoolYear, setSchoolYear] = useState('');
@@ -204,6 +206,11 @@ export default function AdminPanel() {
     (!programFilter || student.program === programFilter)
     && (!yearLevelFilter || student.year_level === yearLevelFilter)
   ));
+  const studentPageCount = Math.ceil(filteredStudents.length / STUDENTS_PER_PAGE);
+  const paginatedStudents = filteredStudents.slice(
+    (studentPage - 1) * STUDENTS_PER_PAGE,
+    studentPage * STUDENTS_PER_PAGE,
+  );
 
   return (
     <div className={`admin-layout flex min-h-screen bg-background text-primary ${isSidebarCollapsed ? 'admin-sidebar-collapsed' : ''}`}>
@@ -276,7 +283,10 @@ export default function AdminPanel() {
               <select
                 aria-label="Filter students by program"
                 value={programFilter}
-                onChange={(e) => setProgramFilter(e.target.value)}
+                onChange={(e) => {
+                  setProgramFilter(e.target.value);
+                  setStudentPage(1);
+                }}
                 disabled={loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm bg-white"
               >
@@ -286,7 +296,10 @@ export default function AdminPanel() {
               <select
                 aria-label="Filter students by year level"
                 value={yearLevelFilter}
-                onChange={(e) => setYearLevelFilter(e.target.value)}
+                onChange={(e) => {
+                  setYearLevelFilter(e.target.value);
+                  setStudentPage(1);
+                }}
                 disabled={loading}
                 className="w-full border border-border-standard rounded-lg px-3 py-2 text-sm bg-white"
               >
@@ -309,7 +322,7 @@ export default function AdminPanel() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border-standard">
-                    {filteredStudents.map((student) => (
+                    {paginatedStudents.map((student) => (
                       <tr key={student.id}>
                         <td className="px-4 py-2">{student.id_number}</td>
                         <td className="px-4 py-2">{student.full_name}</td>
@@ -321,6 +334,36 @@ export default function AdminPanel() {
                   </tbody>
                 </table>
                 {!filteredStudents.length && <p className="p-6 text-sm text-slate-text-muted">No students match the selected filters.</p>}
+                {studentPageCount > 1 && (
+                  <div className="flex items-center justify-between border-t border-border-standard px-4 py-3">
+                    <p className="text-sm text-slate-text-muted" aria-live="polite">
+                      Showing {(studentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(studentPage * STUDENTS_PER_PAGE, filteredStudents.length)} of {filteredStudents.length} students
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStudentPage((page) => page - 1)}
+                        disabled={studentPage === 1}
+                        className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                        aria-label="Previous students page"
+                      >
+                        Previous
+                      </button>
+                      <span className="text-sm text-slate-text-muted" aria-label={`Page ${studentPage} of ${studentPageCount}`}>
+                        {studentPage} / {studentPageCount}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setStudentPage((page) => page + 1)}
+                        disabled={studentPage === studentPageCount}
+                        className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                        aria-label="Next students page"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </section>
