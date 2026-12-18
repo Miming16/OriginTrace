@@ -15,7 +15,7 @@ import { requirePool } from './db.js';
 
 export const app = express();
 
-const loginRateLimitMax = Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 10);
+const loginRateLimitMax = Number(process.env.LOGIN_RATE_LIMIT_MAX ?? 1000);
 if (!Number.isSafeInteger(loginRateLimitMax) || loginRateLimitMax < 1) {
   throw new Error('LOGIN_RATE_LIMIT_MAX must be a positive integer');
 }
@@ -264,8 +264,8 @@ app.post('/api/instructor/submissions/:id/decision', requireAuth, allowRoles('in
 
 app.post('/api/instructor/subjects', requireAuth, allowRoles('instructor'), async (req, res, next) => {
   const { subject_code: code, subject_title: title, school_year: schoolYear, semester, self_check_limit: limit } = req.body || {};
-  if (!code || !title || !schoolYear || !/^\d{4}-\d{2}$/.test(schoolYear) || !['1st sem', '2nd sem'].includes(semester)) {
-    return res.status(400).json({ error: 'subject_code, subject_title, school_year (YYYY-YY), and semester (1st sem or 2nd sem) are required' });
+  if (!code || !title || !schoolYear || !/^\d{4}-\d{2}$/.test(schoolYear) || !['1st sem', '2nd sem', 'summer'].includes(semester)) {
+    return res.status(400).json({ error: 'subject_code, subject_title, school_year (YYYY-YY), and a valid semester (1st sem, 2nd sem, or Summer) are required' });
   }
 
   try {
@@ -583,8 +583,8 @@ app.get('/api/admin/subjects', requireAuth, allowRoles('admin'), async (_req, re
 
 app.post('/api/admin/subjects', requireAuth, allowRoles('admin'), async (req, res, next) => {
   const { subject_code: code, subject_title: title, school_year: schoolYear, semester, instructor_id: instructorId } = req.body || {};
-  if (!code || !title || !schoolYear || !/^\d{4}-\d{2}$/.test(schoolYear) || !['1st sem', '2nd sem'].includes(semester) || !instructorId) {
-    return res.status(400).json({ error: 'subject_code, subject_title, school_year (YYYY-YY), semester (1st sem or 2nd sem), and instructor_id are required' });
+  if (!code || !title || !schoolYear || !/^\d{4}-\d{2}$/.test(schoolYear) || !['1st sem', '2nd sem', 'summer'].includes(semester) || !instructorId) {
+    return res.status(400).json({ error: 'subject_code, subject_title, school_year (YYYY-YY), a valid semester (1st sem, 2nd sem, or Summer), and instructor_id are required' });
   }
 
   try {

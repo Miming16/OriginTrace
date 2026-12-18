@@ -23,6 +23,8 @@ export default function AdminPanel() {
   const [selectedSubject, setSelectedSubject] = useState('');
   const [selectedStudents, setSelectedStudents] = useState([]);
   const [enrollmentStudentPage, setEnrollmentStudentPage] = useState(1);
+  const [currentEnrollmentPage, setCurrentEnrollmentPage] = useState(1);
+  const [currentEnrollmentSubjectFilter, setCurrentEnrollmentSubjectFilter] = useState('');
   const [enrollmentStudentFilter, setEnrollmentStudentFilter] = useState('');
   const [enrollmentView, setEnrollmentView] = useState('add');
   const [subjectView, setSubjectView] = useState('create');
@@ -158,6 +160,88 @@ export default function AdminPanel() {
     }
   }
 
+  async function handleEnrollmentCSVUpload(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setError('');
+    setSuccess('');
+    setSubmitting(true);
+
+    try {
+      const parsed = Papa.parse(await file.text(), {
+        header: true,
+        skipEmptyLines: 'greedy',
+        transformHeader: (header) => header.trim().toLowerCase(),
+      });
+      if (parsed.errors.length) throw new Error(parsed.errors[0].message);
+      if (!parsed.meta.fields?.includes('id_number')) {
+        throw new Error('CSV must include an id_number column.');
+      }
+
+      const studentByIdNumber = new Map(students.map((student) => [
+        String(student.id_number).trim(),
+        student,
+      ]));
+      const idNumbers = [...new Set(parsed.data.map((row) => row.id_number.trim()).filter(Boolean))];
+      if (!idNumbers.length) throw new Error('CSV contains no student ID numbers.');
+
+      const matchedStudents = idNumbers
+        .map((idNumber) => studentByIdNumber.get(idNumber))
+        .filter(Boolean);
+      const unknownIdNumbers = idNumbers.filter((idNumber) => !studentByIdNumber.has(idNumber));
+      if (!matchedStudents.length) throw new Error('No CSV student ID numbers match existing students.');
+
+      const alreadyEnrolled = new Set(enrollments
+        .filter((enrollment) => String(enrollment.subject_id) === selectedSubject)
+        .map((enrollment) => String(enrollment.student_id)));
+      const studentsToEnroll = matchedStudents.filter((student) => !alreadyEnrolled.has(String(student.id)));
+      const results = await Promise.allSettled(studentsToEnroll.map((student) => (
+        api.post(`/admin/subjects/${selectedSubject}/enrollments`, { student_id: student.id })
+      )));
+      const successfulEnrollments = results.flatMap((result, index) => {
+        if (result.status !== 'fulfilled') return [];
+        const student = studentsToEnroll[index];
+        const subject = subjects.find((item) => String(item.id) === selectedSubject);
+        return [{
+          ...result.value.data.enrollment,
+          subject_id: subject.id,
+          subject_code: subject.subject_code,
+          subject_title: subject.subject_title,
+          student_id: student.id,
+          student_name: student.full_name,
+          student_email: student.email,
+        }];
+      });
+      const failedResults = results.filter((result) => result.status === 'rejected');
+
+      if (successfulEnrollments.length) {
+        setEnrollments((current) => [...successfulEnrollments, ...current]);
+      }
+      const alreadyEnrolledCount = matchedStudents.length - studentsToEnroll.length;
+      if (successfulEnrollments.length || alreadyEnrolledCount) {
+        setSuccess(`${successfulEnrollments.length} enrolled, ${alreadyEnrolledCount} already enrolled.`);
+      }
+
+      const errorDetails = [];
+      if (unknownIdNumbers.length) {
+        errorDetails.push(`${unknownIdNumbers.length} student ID${unknownIdNumbers.length === 1 ? '' : 's'} not found`);
+      }
+      if (failedResults.length) {
+        const reason = failedResults[0].reason?.response?.data?.error
+          || failedResults[0].reason?.response?.data?.message
+          || 'Please try again.';
+        errorDetails.push(`${failedResults.length} enrollment${failedResults.length === 1 ? '' : 's'} failed: ${reason}`);
+      }
+      if (errorDetails.length) setError(errorDetails.join('. '));
+    } catch (err) {
+      setError(err.response?.data?.error || err.message || 'Failed to import enrollment CSV.');
+    } finally {
+      setSubmitting(false);
+      e.target.value = '';
+    }
+  }
+
   async function handleCSVUpload(e, accountType) {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -223,6 +307,15 @@ export default function AdminPanel() {
     (enrollmentStudentPage - 1) * STUDENTS_PER_PAGE,
     enrollmentStudentPage * STUDENTS_PER_PAGE,
   );
+  const filteredCurrentEnrollments = enrollments.filter((enrollment) => (
+    !currentEnrollmentSubjectFilter
+    || String(enrollment.subject_id) === currentEnrollmentSubjectFilter
+  ));
+  const currentEnrollmentPageCount = Math.ceil(filteredCurrentEnrollments.length / STUDENTS_PER_PAGE);
+  const paginatedEnrollments = filteredCurrentEnrollments.slice(
+    (currentEnrollmentPage - 1) * STUDENTS_PER_PAGE,
+    currentEnrollmentPage * STUDENTS_PER_PAGE,
+  );
   const currentPageStudentIds = paginatedEnrollmentStudents.map((student) => String(student.id));
   const allCurrentPageStudentsSelected = currentPageStudentIds.length > 0
     && currentPageStudentIds.every((studentId) => selectedStudents.includes(studentId));
@@ -264,7 +357,7 @@ export default function AdminPanel() {
           <p className="admin-user-label text-xs text-slate-text-muted mb-2">Admin: {user?.full_name || 'Admin'}</p>
           <button type="button" onClick={logout} className="admin-nav-item w-full text-left px-3 py-2 text-sm font-bold text-secondary hover:bg-surface-container-low rounded-lg" title={isSidebarCollapsed ? 'Sign out' : undefined}>
             <span className="material-symbols-outlined" aria-hidden="true">logout</span>
-            <span className="admin-sidebar-label">Sign out</span>
+            <span className="admin-sidebar-label">Logout</span>
           </button>
         </div>
       </aside>
@@ -458,6 +551,7 @@ export default function AdminPanel() {
                 <option value="">-- Select semester --</option>
                 <option value="1st sem">1st sem</option>
                 <option value="2nd sem">2nd sem</option>
+                <option value="summer">Summer</option>
               </select>
               <select
                 value={selectedInstructor}
@@ -584,7 +678,23 @@ export default function AdminPanel() {
               onSubmit={handleEnroll}
               className="bg-white border border-border-standard rounded-xl p-5 mb-6 shadow-sm space-y-3"
             >
-              <h3 className="font-bold text-sm">Enroll students</h3>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="font-bold text-sm">Enroll students</h3>
+                <label
+                  title="CSV must include an id_number column for existing students."
+                  className={`bg-secondary text-white px-4 py-2 rounded-lg text-sm font-bold ${selectedSubject && !submitting && !loading ? 'cursor-pointer hover:opacity-90' : 'cursor-not-allowed opacity-50'}`}
+                >
+                  Import CSV
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    aria-label="Import enrollment CSV"
+                    onChange={handleEnrollmentCSVUpload}
+                    disabled={!selectedSubject || submitting || loading}
+                    className="hidden"
+                  />
+                </label>
+              </div>
               <div>
                 <label htmlFor="subject-select" className="text-xs font-semibold text-slate-text-secondary block mb-1">
                   Select subject
@@ -614,7 +724,7 @@ export default function AdminPanel() {
                   <input
                     type="search"
                     aria-label="Search students by name"
-                    placeholder="Search by student name"
+                    placeholder="Search by student name/I.D."
                     value={enrollmentStudentFilter}
                     onChange={(event) => {
                       setEnrollmentStudentFilter(event.target.value);
@@ -690,7 +800,7 @@ export default function AdminPanel() {
                       {students.length ? 'No students match that name.' : 'No students found.'}
                     </p>
                   )}
-                  {enrollmentStudentPageCount > 1 && (
+                  {filteredEnrollmentStudents.length > 0 && (
                     <div className="flex items-center justify-between border-t border-border-standard px-4 py-3">
                       <p className="text-sm text-slate-text-muted" aria-live="polite">
                         Showing {(enrollmentStudentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(enrollmentStudentPage * STUDENTS_PER_PAGE, filteredEnrollmentStudents.length)} of {filteredEnrollmentStudents.length} students
@@ -735,12 +845,35 @@ export default function AdminPanel() {
 
             {enrollmentView === 'current' && (
               <div id="current-enrollments-panel" role="region" aria-labelledby="current-enrollments-tab">
-        <h3 className="font-bold text-sm mb-3">Current enrollments</h3>
+        <div className="flex flex-col gap-2 mb-3 sm:flex-row sm:items-center sm:justify-between">
+          <h3 className="font-bold text-sm">Current enrollments</h3>
+          <select
+            aria-label="Filter enrollments by subject or course"
+            value={currentEnrollmentSubjectFilter}
+            onChange={(event) => {
+              setCurrentEnrollmentSubjectFilter(event.target.value);
+              setCurrentEnrollmentPage(1);
+            }}
+            disabled={loading}
+            className="w-full sm:w-80 border border-border-standard rounded-lg px-3 py-2 text-sm bg-white"
+          >
+            <option value="">All subjects/courses</option>
+            {subjects.map((subject) => (
+              <option key={subject.id} value={subject.id}>
+                {subject.subject_code} - {subject.subject_title}
+              </option>
+            ))}
+          </select>
+        </div>
         {loading ? (
           <p className="text-sm text-slate-text-muted">Loading enrollments…</p>
         ) : enrollments.length === 0 ? (
           <div className="border border-dashed border-border-standard rounded-xl p-8 text-center text-sm text-slate-text-muted">
             No enrollments yet.
+          </div>
+        ) : filteredCurrentEnrollments.length === 0 ? (
+          <div className="border border-dashed border-border-standard rounded-xl p-8 text-center text-sm text-slate-text-muted">
+            No enrollments found for this subject/course.
           </div>
         ) : (
           <div className="bg-white border border-border-standard rounded-xl overflow-hidden shadow-sm">
@@ -753,7 +886,7 @@ export default function AdminPanel() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border-standard">
-                {enrollments.map((item) => (
+                {paginatedEnrollments.map((item) => (
                   <tr key={item.id}>
                     <td className="px-4 py-2">{item.student_name || item.student_id}</td>
                     <td className="px-4 py-2">{item.student_email || 'N/A'}</td>
@@ -762,6 +895,36 @@ export default function AdminPanel() {
                 ))}
               </tbody>
             </table>
+            {filteredCurrentEnrollments.length > 0 && (
+              <div className="flex items-center justify-between border-t border-border-standard px-4 py-3">
+                <p className="text-sm text-slate-text-muted" aria-live="polite">
+                  Showing {(currentEnrollmentPage - 1) * STUDENTS_PER_PAGE + 1}–{Math.min(currentEnrollmentPage * STUDENTS_PER_PAGE, filteredCurrentEnrollments.length)} of {filteredCurrentEnrollments.length} enrollments
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setCurrentEnrollmentPage((page) => page - 1)}
+                    disabled={currentEnrollmentPage === 1}
+                    className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                    aria-label="Previous enrollments page"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm text-slate-text-muted" aria-label={`Page ${currentEnrollmentPage} of ${currentEnrollmentPageCount}`}>
+                    {currentEnrollmentPage} / {currentEnrollmentPageCount}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCurrentEnrollmentPage((page) => page + 1)}
+                    disabled={currentEnrollmentPage === currentEnrollmentPageCount}
+                    className="border border-border-standard rounded-lg px-3 py-1.5 text-sm font-semibold disabled:opacity-50"
+                    aria-label="Next enrollments page"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
               </div>

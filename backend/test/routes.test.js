@@ -46,9 +46,25 @@ test('admin subject creation requires a supported semester', async () => {
       subject_code: 'CS101',
       subject_title: 'Introduction to Programming',
       school_year: '2027-28',
-      semester: 'summer',
+      semester: 'winter',
       instructor_id: '00000000-0000-0000-0000-000000000000',
     });
   assert.equal(response.status, 400);
   assert.match(response.body.error, /school_year/);
+});
+
+test('admin subject creation accepts Summer before database access', {
+  skip: process.env.DATABASE_URL ? 'requires DATABASE_URL unset' : false,
+}, async () => {
+  const response = await request(app)
+    .post('/api/admin/subjects')
+    .set('Authorization', `Bearer ${tokenFor('admin')}`)
+    .send({
+      subject_code: 'CS101',
+      subject_title: 'Introduction to Programming',
+      school_year: '2027-28',
+      semester: 'summer',
+      instructor_id: '00000000-0000-0000-0000-000000000000',
+    });
+  assert.equal(response.status, 503);
 });

@@ -34,7 +34,7 @@
 | Table | Purpose | Key columns and rules |
 |---|---|---|
 | `users` | Accounts | `id_number` unique, not blank; `email` unique, not blank; `role` ∈ student, instructor, admin; `full_name` not blank |
-| `subjects` | A course section | `instructor_id` → users (cascade); `subject_code`, `subject_title`, `school_year` in `YYYY-YY` format, `semester` (`1st sem` or `2nd sem`); `is_published` and `is_open` default **false**; `self_check_limit` default 3 |
+| `subjects` | A course section | `instructor_id` → users (cascade); `subject_code`, `subject_title`, `school_year` in `YYYY-YY` format, `semester` (`1st sem`, `2nd sem`, or `summer`, displayed as “Summer”); `is_published` and `is_open` default **false**; `self_check_limit` default 3 |
 | `enrollments` | Student ↔ subject | unique (`student_id`, `subject_id`); both cascade |
 | `assignments` | Work inside a subject | `subject_id` → subjects (cascade); `title` not blank; `instructions`; `due_at` (optional) |
 | `submissions` | One analysis run | `student_id` (cascade); `subject_id` and `assignment_id` (set null on delete); `source_type` ∈ git, upload; `language` ∈ c, java, python, php; `is_self_check`; `status` ∈ pending, processing, complete, failed |
@@ -63,6 +63,7 @@ Every table that hangs off `submissions` (fingerprints, signals, flags, scores, 
 | `011_assignments.sql` | `assignments`, `submissions.assignment_id` |
 | `013_subject_school_year.sql` | `subjects.school_year` |
 | `014_subject_semester.sql` | `subjects.semester` |
+| `017_subject_summer_semester.sql` | Allow the Summer semester |
 
 Rules:
 
