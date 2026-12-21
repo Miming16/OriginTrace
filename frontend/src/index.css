@@ -411,7 +411,7 @@ button {
 .assignment-overview-grid div { display: grid; gap: 4px; padding: 11px 12px; border-radius: 10px; background: #eef3f8; }
 .assignment-overview-grid span { color: #8296b5; font-size: 0.68rem; font-weight: 800; text-transform: uppercase; }
 .assignment-overview-grid strong { color: var(--primary); font-size: 0.82rem; }
-.assignment-run-check-button { margin-top: 16px; font-size: 0.85rem; }
+.assignment-run-check-button { margin-top: 16px; padding: 0 20px; font-size: 0.85rem; }
 .assignment-detail-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px; }
 .assignment-stat-card { display: grid; gap: 6px; min-height: 101px; padding: 18px; }
 .assignment-stat-card > span { color: #8296b5; font-size: 0.7rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
@@ -454,8 +454,11 @@ button {
 .student-self-check-form select { appearance: auto; }
 .student-self-check-form input::placeholder { color: #8fa0b9; }
 .student-self-check-or { padding: 5px 0 2px; color: #567293; text-align: center; }
+.student-upload-control { display: grid; gap: 8px; }
 .student-upload-box { display: grid; place-items: center; min-height: 78px; border: 1px dashed #d6e2f1; border-radius: 14px; background: #f8fbff; color: #567293; font-size: 1rem; font-weight: 600; cursor: pointer; }
-.student-upload-box input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.student-upload-box input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); clip-path: inset(50%); white-space: nowrap; }
+.student-upload-box span { max-width: 90%; overflow-wrap: anywhere; text-align: center; }
+.student-upload-remove { justify-self: end; border: 0; padding: 0; background: transparent; color: #2f70e5; font: inherit; font-size: 0.9rem; cursor: pointer; }
 .student-run-check-button { min-height: 60px; margin-top: 4px; border: 0; border-radius: 14px; background: #2f70e5; color: white; font-size: 1rem; font-weight: 800; }
 .student-run-check-button:disabled { opacity: 0.65; cursor: not-allowed; }
 .student-self-check-result { min-height: 105px; margin-top: 9px; padding-top: 42px; border-top: 1px solid #d6e2f1; color: #567293; font-size: 1rem; }

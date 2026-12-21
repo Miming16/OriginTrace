@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import api, { analysisApi } from '../../api/axios';
@@ -30,6 +30,7 @@ export default function StudentSelfCheck() {
   const [subjectsError, setSubjectsError] = useState('');
   const [selectedSubjectId, setSelectedSubjectId] = useState('');
   const [selectedFile, setSelectedFile] = useState(null);
+  const fileInputRef = useRef(null);
   const [loadingSubjects, setLoadingSubjects] = useState(true);
   const [gitHubConnected, setGitHubConnected] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(true);
@@ -339,10 +340,39 @@ export default function StudentSelfCheck() {
           <label htmlFor="self-check-repository">Git repository</label>
           <input id="self-check-repository" value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} placeholder="https://github.com/your-org/project" disabled={Boolean(selectedFile)} />
           <div className="student-self-check-or">or</div>
-          <label className="student-upload-box">
-            <input type="file" onChange={(event) => setSelectedFile(event.target.files[0] || null)} disabled={Boolean(repoUrl)} />
-            <span>Drop file / browse to upload</span>
-          </label>
+          <div className="student-upload-control">
+            <label
+              className="student-upload-box"
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                if (!repoUrl) setSelectedFile(event.dataTransfer.files[0] || null);
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                aria-label="Upload source file"
+                onChange={(event) => setSelectedFile(event.target.files[0] || null)}
+                disabled={Boolean(repoUrl)}
+              />
+              <span aria-live="polite">
+                {selectedFile ? `Selected: ${selectedFile.name}` : 'Drop file / browse to upload'}
+              </span>
+            </label>
+            {selectedFile && (
+              <button
+                type="button"
+                className="student-upload-remove"
+                onClick={() => {
+                  setSelectedFile(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+              >
+                Remove file
+              </button>
+            )}
+          </div>
           <button type="submit" className="student-run-check-button" disabled={result?.checking || loadingSubjects || !selectedSubject?.is_open || remainingChecks <= 0}>
             {result?.checking ? 'Analyzing...' : 'Run self-check'}
           </button>
@@ -403,7 +433,7 @@ export default function StudentSelfCheck() {
           </div>
           {assignment.action === 'self-check' && (
             <button type="button" className="student-run-check-button assignment-run-check-button" onClick={() => setShowSelfCheckForm(true)}>
-              Run self-check
+              Submit
             </button>
           )}
         </section>
