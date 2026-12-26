@@ -589,11 +589,17 @@ app.post('/api/admin/subjects', requireAuth, allowRoles('admin'), async (req, re
 
   try {
     const result = await requirePool().query(
-      `INSERT INTO subjects (instructor_id, subject_code, subject_title, school_year, semester)
-       SELECT id, $2, $3, $4, $5
-       FROM users
-       WHERE id = $1 AND role = 'instructor'
-       RETURNING id, subject_code, subject_title, school_year, semester, instructor_id, is_published, is_open, self_check_limit`,
+      `WITH created_subject AS (
+         INSERT INTO subjects (instructor_id, subject_code, subject_title, school_year, semester)
+         SELECT id, $2, $3, $4, $5
+         FROM users
+         WHERE id = $1 AND role = 'instructor'
+         RETURNING id, subject_code, subject_title, school_year, semester, instructor_id, is_published, is_open, self_check_limit
+       )
+       SELECT s.id, s.subject_code, s.subject_title, s.school_year, s.semester, s.instructor_id,
+              s.is_published, s.is_open, s.self_check_limit, u.full_name AS instructor
+       FROM created_subject s
+       JOIN users u ON u.id = s.instructor_id`,
       [instructorId, code, title, schoolYear, semester],
     );
     if (!result.rows[0]) return res.status(400).json({ error: 'Instructor not found' });

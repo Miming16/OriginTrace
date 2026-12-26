@@ -94,7 +94,7 @@ All routes except health, login, and logout require the session cookie; Bearer a
 | `GET /api/instructor/submissions/:id` | instructor | Full detail: `risk`, `peers` (matched students), `commit_signals`, `provenance_flags`, `decision`; 404 if not in an own subject |
 | `POST /api/instructor/submissions/:id/decision` | instructor | Upsert `{ decision, note? }`; 404 if not in an own subject |
 | `GET /api/admin/students`, `GET /api/admin/instructors` | admin | User lists for the enrollment screens |
-| `GET /api/admin/subjects`, `POST /api/admin/subjects` | admin | List subjects; create one for an instructor (`subject_code`, `subject_title`, `school_year`, `semester`, `instructor_id`) |
+| `GET /api/admin/subjects`, `POST /api/admin/subjects` | admin | List subjects; create one for an instructor (`subject_code`, `subject_title`, `school_year`, `semester`, `instructor_id`). Both return the assigned instructor's name with each subject. |
 | `POST /api/admin/subjects/:id/enrollments` | admin | Enroll `{ student_id }`; 409 if already enrolled |
 | `GET /api/admin/enrollments`, `GET /api/admin/subjects/:id/enrollments` | admin | Enrollment lists |
 | `DELETE /api/admin/enrollments/:id` | admin | Remove an enrollment (204) |
